@@ -384,6 +384,10 @@ static func pack_wanted(background: bool) -> bool:
 
 ## Seconds a save waits for MemoryGuard to allow it before it is dropped.
 const SAVE_WAIT_S := 120.0
+## Grace period before an automatic foreground save starts, so immediately
+## launching into drone flight defers the heavy ResourceSaver.save instead of
+## competing with the first streamed stretch.
+const OPEN_SAVE_DELAY_S := 5.0
 
 ## True while the view is actively streaming or flying fast in drone mode.
 static func _flight_busy(view: Node) -> bool:
@@ -405,6 +409,16 @@ static func save_async(view: Node, threads: Array, data: LocationData, built: Ar
 	if _save_in_progress(p["scene"]):
 		return
 	var name: String = p["scene"].get_file()
+	if not background and not asked and not hurry and is_instance_valid(view) and view.is_inside_tree():
+		await view.get_tree().create_timer(OPEN_SAVE_DELAY_S).timeout
+		if not is_instance_valid(view) or not view.is_inside_tree():
+			return
+		if view is View360 and (view as View360)._data != data:
+			return
+		if _save_in_progress(p["scene"]):
+			return
+		if packed == null and not is_instance_valid(built[1]):
+			return
 	# Memory short (MemoryGuard): a save copies the whole world, so it
 	# waits for room, and is dropped if none comes (the world is built
 	# again next visit instead of ending the app).

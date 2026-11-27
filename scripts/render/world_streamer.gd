@@ -65,7 +65,7 @@ const SETTLE_MS := 400
 const SETTLE_AHEAD_M := 250.0
 ## The slice a frame once the edge is that near or passed (the camera is
 ## slowed past it, so a few frames more cost nothing visible).
-const EDGE_US := 12000
+const EDGE_US := 24000
 ## Seconds after a place opens in the drone before its first stretch
 ## starts unasked (the opening view settles first).
 const WARM_S := 3.0
@@ -614,6 +614,8 @@ func apply_swap(v: View360, data: LocationData, built: Array) -> void:
 		if is_instance_valid(old_world) and old_world != built[1]:
 			_parked.park(old_world, old_data, old_ground, Vector2(centre_lat, centre_lon))
 		ViewConditions.apply_surface_state(v, not dressed)
+		if dressed:
+			ViewConditions.finish_staged_dress(v, built[1] as Node3D, data)
 		if not _reveal.preparing(built[1]):  # late children: start() walks them
 			_reveal.prepare(built[1], old_centre)
 		_reveal.start(built[1], new_xz, v._quality_preset)
@@ -643,7 +645,7 @@ func tick(v: View360, delta: float) -> void:
 	_note_frame(delta)
 	if state == State.READY and _ready_ranged and _ranged_world != null \
 			and _handoff.staged != _ranged_world and not _ranged_world.is_inside_tree():
-		_handoff.dress = ViewConditions.dress.bind(v, _ready_data)
+		_handoff.dress = ViewConditions.dress_for(v, _ready_data)
 		_handoff.stage(v._world_root, _ranged_world)
 		_reveal.prepare(_ranged_world, remap_xz(Vector2.ZERO, centre_lat, centre_lon,
 			_ready_data.latitude, _ready_data.longitude))
@@ -652,7 +654,7 @@ func tick(v: View360, delta: float) -> void:
 	# no single-frame install, but no long wait either.
 	var hurry := state == State.READY and swap_wanted(pos)
 	# Near or past the edge the camera needs it now: bigger slices still.
-	var near_edge := detailed_ahead(pos, _vel) <= SETTLE_AHEAD_M
+	var near_edge := detailed_ahead(pos, _vel) <= SETTLE_AHEAD_M or not inside_detailed(pos)
 	var hurry_us := EDGE_US if near_edge else HURRY_US
 	if _handoff.busy():
 		_handoff.pump(hurry_us if hurry else WorldHandoff.BUDGET_US)

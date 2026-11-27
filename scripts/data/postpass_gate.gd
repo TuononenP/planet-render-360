@@ -21,6 +21,7 @@ const MAX_WAIT_S := 30.0
 const PAUSED_REASON := "resting after the server refused a request"
 
 static var _busy: Object = null
+static var _busy_entry: Dictionary = {}
 static var _busy_since_msec := 0
 ## Waiting callers in order: {"id": int, "owner": Object, "start": Callable,
 ## "skip": Callable}.
@@ -51,7 +52,7 @@ static func take_stats() -> String:
 ## `max_wait_s` in line, `skip(reason)` is called (never synchronously)
 ## instead. An owner already holding or waiting is replaced, not doubled.
 static func enter(owner: Object, start: Callable, skip: Callable, urgent: bool = false,
-		max_wait_s: float = MAX_WAIT_S) -> void:
+		max_wait_s: float = MAX_WAIT_S, preempt: Callable = Callable()) -> void:
 	# Its earlier request is over; the slot it held goes to the next one.
 	leave(owner)
 	if paused():
@@ -59,14 +60,29 @@ static func enter(owner: Object, start: Callable, skip: Callable, urgent: bool =
 		return
 	_free_stale()
 	var low := _is_low(owner)
+	# A live urgent request preempts an in-flight low-priority scout request
+	# instead of waiting 5-12 s behind it; the scout re-queues behind live work.
+	if urgent and not low and _busy != null and bool(_busy_entry.get("low", false)):
+		var pc: Variant = _busy_entry.get("preempt", Callable())
+		if pc is Callable and (pc as Callable).is_valid() and is_instance_valid(_busy):
+			var displaced := _busy_entry.duplicate()
+			(pc as Callable).call()
+			_held_msec += Time.get_ticks_msec() - _busy_since_msec
+			_busy = null
+			_busy_entry = {}
+			_last_id += 1
+			displaced["id"] = _last_id
+			displaced["queued"] = Time.get_ticks_msec()
+			_queue.append(displaced)
 	# A slot freed this frame goes to the ones already waiting first.
 	if _busy == null and ((urgent and not low) or not _eligible_waiting()) and not (low and low_held()):
-		_take(owner, start)
+		_take(owner, start, -1, {"owner": owner, "start": start, "skip": skip,
+			"preempt": preempt, "low": low, "urgent": urgent})
 		return
 	_last_id += 1
 	var id := _last_id
 	var entry := {"id": id, "owner": owner, "start": start, "skip": skip,
-		"queued": Time.get_ticks_msec(), "low": low, "urgent": urgent}
+		"preempt": preempt, "queued": Time.get_ticks_msec(), "low": low, "urgent": urgent}
 	if urgent and not low:
 		_queue.push_front(entry)
 	elif low and not urgent:
@@ -92,6 +108,7 @@ static func leave(owner: Object) -> void:
 		return
 	_held_msec += Time.get_ticks_msec() - _busy_since_msec
 	_busy = null
+	_busy_entry = {}
 	_next.call_deferred()
 
 ## Releases any slot or queued request owned by `root` or its descendants
@@ -106,6 +123,7 @@ static func leave_subtree(root: Node) -> void:
 	if _busy is Node and (_busy == root or root.is_ancestor_of(_busy as Node)):
 		_held_msec += Time.get_ticks_msec() - _busy_since_msec
 		_busy = null
+		_busy_entry = {}
 		_next.call_deferred()
 
 ## Elevates any queued Postpass requests under `root` from fetch-ahead (low)
@@ -152,11 +170,13 @@ static func waiting() -> int:
 static func reset() -> void:
 	_live_until_msec = 0
 	_busy = null
+	_busy_entry = {}
 	_queue.clear()
 	_paused_until_msec = 0
 
-static func _take(owner: Object, start: Callable, queued := -1) -> void:
+static func _take(owner: Object, start: Callable, queued := -1, entry: Dictionary = {}) -> void:
 	_busy = owner
+	_busy_entry = entry
 	_busy_since_msec = Time.get_ticks_msec()
 	_sent += 1
 	if queued >= 0:
@@ -177,7 +197,7 @@ static func _next() -> void:
 		if paused():
 			_skip(entry["owner"], entry["skip"], PAUSED_REASON)
 		elif (entry["start"] as Callable).is_valid():
-			_take(entry["owner"], entry["start"], int(entry.get("queued", -1)))
+			_take(entry["owner"], entry["start"], int(entry.get("queued", -1)), entry)
 
 ## Tells a caller to skip, unless it was freed meanwhile (its callback
 ## would run against a freed node).
@@ -245,3 +265,4 @@ static func _free_stale() -> void:
 	if not is_instance_valid(_busy) \
 			or Time.get_ticks_msec() - _busy_since_msec > int(STALE_HOLD_S * 1000.0):
 		_busy = null
+		_busy_entry = {}

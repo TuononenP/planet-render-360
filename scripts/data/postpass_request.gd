@@ -43,7 +43,8 @@ func run(body: String, check: Callable = Callable()) -> void:
 	var token := _token
 	PostpassGate.enter(self, _send.bind(body, token), func(why: String) -> void:
 		if token == _token:
-			failed.emit("Postpass " + why))
+			failed.emit("Postpass " + why), false, PostpassGate.MAX_WAIT_S,
+		func() -> void: _http.cancel_request())
 
 func _send(body: String, token: int) -> void:
 	if token != _token:

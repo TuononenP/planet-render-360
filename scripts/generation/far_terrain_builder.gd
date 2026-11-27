@@ -443,51 +443,66 @@ static func _far_terrain(data: LocationData, ground: GroundTruth = null, water: 
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	for z in grid:
-		if abort != null and abort.requested:
-			return MeshInstance3D.new()
-		for x in grid:
-			var wx := (float(x) / float(grid - 1) - data.far_centre_frac.x) * span_u
-			var wz := (float(z) / float(grid - 1) - data.far_centre_frac.y) * span_u
-			var raw := _sea_floor(ground, data.far_heights[z * grid + x])
-			var h := ground.render_y(raw)
-			# U/V once per vertex for blend + drape + water test.
-			var uv_cache := FarSurface.merc_uv(data, wx / m2u, wz / m2u)
-			if maxf(absf(wx), absf(wz)) < r1:
-				h = _blend_height_uv(data, ground, surf, wx, wz, uv_cache.x, uv_cache.y) - TUCK_M * m2u
-			verts.append(Vector3(wx, h, wz))
-			var hx0 := _sea_floor(ground, data.far_heights[z * grid + maxi(x - 1, 0)])
-			var hx1 := _sea_floor(ground, data.far_heights[z * grid + mini(x + 1, grid - 1)])
-			var hz0 := _sea_floor(ground, data.far_heights[maxi(z - 1, 0) * grid + x])
-			var hz1 := _sea_floor(ground, data.far_heights[mini(z + 1, grid - 1) * grid + x])
-			var run_m := 2.0 * step_m
-			var nrm := Vector3(-(hx1 - hx0) / run_m, 1.0,
-				-(hz1 - hz0) / run_m).normalized()
-			normals.append(nrm)
-			var in_osm := _in_osm_water(Vector2(wx, wz), water, wsafe)
-			var wet := _far_water(raw,
-				ground.asl_y(ground.water_level_m), in_osm,
-				FarWaterMask.sample_uv(data.far_water_mask, uv_cache.x, uv_cache.y))
-			colors.append(FarSampler.far_color_at_cached(climate_far, data, nrm, ground.asl_y(ground.render_y(raw)),
-				wet, float(x), float(z)))
-			uvs.append(FarSurface.drape_uv_uv(drape, uv_cache.x, uv_cache.y) \
-				if not drape_empty else Vector2(-1.0, -1.0))
-	for z in grid - 1:
-		if abort != null and abort.requested:
-			return MeshInstance3D.new()
-		for x in grid - 1:
-			var a := z * grid + x
-			var b := a + 1
-			var c := a + grid
-			var d := c + 1
-			# T3.7: quads wholly under the rings are dropped — a 1.7 km
-			# z8 facet between tucked posts still rose through concave
-			# valleys of the 25 m ring surface (dark lumps mid-valley).
-			if _inside(verts[a], r1) and _inside(verts[b], r1) \
-					and _inside(verts[c], r1) and _inside(verts[d], r1):
-				continue
-			indices.push_back(a); indices.push_back(b); indices.push_back(c)
-			indices.push_back(b); indices.push_back(d); indices.push_back(c)
+	if FarSampler._native and ClassDB.class_has_method("FarKernels", "far_terrain_grid"):
+		var extra := {
+			"tl": climate_far["tl"], "sl": climate_far["sl"],
+			"forest": climate_far["forest"], "meadow": climate_far["meadow"],
+			"step_m": step_m, "tuck_m": TUCK_M, "wsafe": wsafe,
+		}
+		var res: Array = ClassDB.class_call_static("FarKernels", "far_terrain_grid",
+			grid, FarSampler.native_params(data, ground, surf), data.dem_rings,
+			extra, water, drape)
+		verts = res[0]
+		normals = res[1]
+		colors = res[2]
+		uvs = res[3]
+		indices = res[4]
+	else:
+		for z in grid:
+			if abort != null and abort.requested:
+				return MeshInstance3D.new()
+			for x in grid:
+				var wx := (float(x) / float(grid - 1) - data.far_centre_frac.x) * span_u
+				var wz := (float(z) / float(grid - 1) - data.far_centre_frac.y) * span_u
+				var raw := _sea_floor(ground, data.far_heights[z * grid + x])
+				var h := ground.render_y(raw)
+				# U/V once per vertex for blend + drape + water test.
+				var uv_cache := FarSurface.merc_uv(data, wx / m2u, wz / m2u)
+				if maxf(absf(wx), absf(wz)) < r1:
+					h = _blend_height_uv(data, ground, surf, wx, wz, uv_cache.x, uv_cache.y) - TUCK_M * m2u
+				verts.append(Vector3(wx, h, wz))
+				var hx0 := _sea_floor(ground, data.far_heights[z * grid + maxi(x - 1, 0)])
+				var hx1 := _sea_floor(ground, data.far_heights[z * grid + mini(x + 1, grid - 1)])
+				var hz0 := _sea_floor(ground, data.far_heights[maxi(z - 1, 0) * grid + x])
+				var hz1 := _sea_floor(ground, data.far_heights[mini(z + 1, grid - 1) * grid + x])
+				var run_m := 2.0 * step_m
+				var nrm := Vector3(-(hx1 - hx0) / run_m, 1.0,
+					-(hz1 - hz0) / run_m).normalized()
+				normals.append(nrm)
+				var in_osm := _in_osm_water(Vector2(wx, wz), water, wsafe)
+				var wet := _far_water(raw,
+					ground.asl_y(ground.water_level_m), in_osm,
+					FarWaterMask.sample_uv(data.far_water_mask, uv_cache.x, uv_cache.y))
+				colors.append(FarSampler.far_color_at_cached(climate_far, data, nrm, ground.asl_y(ground.render_y(raw)),
+					wet, float(x), float(z)))
+				uvs.append(FarSurface.drape_uv_uv(drape, uv_cache.x, uv_cache.y) \
+					if not drape_empty else Vector2(-1.0, -1.0))
+		for z in grid - 1:
+			if abort != null and abort.requested:
+				return MeshInstance3D.new()
+			for x in grid - 1:
+				var a := z * grid + x
+				var b := a + 1
+				var c := a + grid
+				var d := c + 1
+				# T3.7: quads wholly under the rings are dropped — a 1.7 km
+				# z8 facet between tucked posts still rose through concave
+				# valleys of the 25 m ring surface (dark lumps mid-valley).
+				if _inside(verts[a], r1) and _inside(verts[b], r1) \
+						and _inside(verts[c], r1) and _inside(verts[d], r1):
+					continue
+				indices.push_back(a); indices.push_back(b); indices.push_back(c)
+				indices.push_back(b); indices.push_back(d); indices.push_back(c)
 	indices = LandmarkTerrain.cut_indices(data, verts, indices)
 	return FarSurface.drape_mesh(verts, normals, colors, uvs, uvs, indices,
 		drape.get("texture", null), null, false, data)

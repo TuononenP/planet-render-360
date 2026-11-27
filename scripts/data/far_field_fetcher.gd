@@ -44,6 +44,62 @@ const MARGIN_PX := 4
 ## Seconds the water mask may take before the far field lands without it.
 const WATER_TIMEOUT_S := 15.0
 
+## Bounded in-memory LRU caches for assembled far-field layers across
+## consecutive streamed stretches (outer windows span 20–120 km so 1 km steps
+## hit the exact same tile rectangles repeatedly).
+const DRAPE_CACHE_MAX := 8
+const DEM_CACHE_MAX := 6
+const WATER_CACHE_MAX := 4
+static var _cache_mutex := Mutex.new()
+static var _drape_cache: Dictionary = {}
+static var _drape_order: Array[String] = []
+static var _dem_cache: Dictionary = {}
+static var _dem_order: Array[String] = []
+static var _water_cache: Dictionary = {}
+static var _water_order: Array[String] = []
+
+static func clear_static_caches() -> void:
+	_cache_mutex.lock()
+	_drape_cache.clear()
+	_drape_order.clear()
+	_dem_cache.clear()
+	_dem_order.clear()
+	_water_cache.clear()
+	_water_order.clear()
+	_cache_mutex.unlock()
+
+static func _lru_get(cache: Dictionary, order: Array[String], key: String) -> Dictionary:
+	_cache_mutex.lock()
+	var val: Dictionary = {}
+	if cache.has(key):
+		val = cache[key]
+		order.erase(key)
+		order.append(key)
+	_cache_mutex.unlock()
+	return val
+
+static func _lru_put(cache: Dictionary, order: Array[String], key: String, val: Dictionary, cap: int) -> void:
+	if key.is_empty() or val.is_empty():
+		return
+	_cache_mutex.lock()
+	cache[key] = val
+	order.erase(key)
+	order.append(key)
+	while order.size() > cap:
+		var evict := str(order.pop_front())
+		cache.erase(evict)
+	_cache_mutex.unlock()
+
+static func _dem_key(zoom: int, rect: Rect2i) -> String:
+	return "%d:%d:%d:%d:%d" % [zoom, rect.position.x, rect.position.y, rect.size.x, rect.size.y]
+
+static func _tiles_key(zoom: int, tiles: Array[Vector2i]) -> String:
+	if tiles.is_empty():
+		return ""
+	var first := tiles[0]
+	var last := tiles[tiles.size() - 1]
+	return "%d:%d:%d:%d:%d" % [zoom, first.x, first.y, last.x, last.y]
+
 ## False for a fetch-only run (the streamer warming caches): the drapes'
 ## GPU textures, made on the main thread, would only be thrown away.
 var textures := true
@@ -70,6 +126,8 @@ var _water_zoom := 0
 var _water_tiles: Array[Vector2i] = []
 var _water_bodies: Dictionary = {}
 var _water_left := 0
+var _water_cached: Dictionary = {}
+var _water_cache_key := ""
 ## Bumped per fetch: an assembly still running for an older fetch lands
 ## nothing.
 var _fetch_gen := 0
@@ -146,6 +204,8 @@ func fetch(lat: float, lon: float, with_drapes: bool = true) -> void:
 	_layers.clear()
 	_queue.clear()
 	water_mask = {}
+	_water_cached = {}
+	_water_cache_key = ""
 	for spec in DEM_LAYERS:
 		_add_layer("dem", zoom_for(lat, spec["target_mpp"], 15), lat, lon, spec["reach_m"])
 	if with_drapes:
@@ -169,6 +229,14 @@ func _fetch_water(lat: float, lon: float) -> void:
 	if _water_left == 0:
 		_water_done()
 		return
+	_water_cache_key = _tiles_key(_water_zoom, _water_tiles)
+	if textures and not offline_mode:
+		var hit := _lru_get(_water_cache, _water_order, _water_cache_key)
+		if not hit.is_empty():
+			_water_cached = hit
+			_water_left = 0
+			_water_done()
+			return
 	if is_inside_tree():
 		get_tree().create_timer(WATER_TIMEOUT_S).timeout.connect(func() -> void:
 			if gen == _water_gen and _water_left > 0:
@@ -208,8 +276,16 @@ func _water_done() -> void:
 func _add_layer(kind: String, zoom: int, lat: float, lon: float, reach_m: float) -> void:
 	var rect := window_px(lat, lon, zoom, reach_m)
 	var tiles := window_tiles(rect)
+	var key := _dem_key(zoom, rect) if kind == "dem" else _tiles_key(zoom, tiles)
+	if textures and not offline_mode:
+		var hit := _lru_get(_dem_cache, _dem_order, key) if kind == "dem" \
+			else _lru_get(_drape_cache, _drape_order, key)
+		if not hit.is_empty() and (kind == "dem" or hit.get("texture") != null):
+			_layers.append({"kind": kind, "zoom": zoom, "rect": rect, "tiles": tiles,
+				"images": {}, "reach_m": reach_m, "cache_key": key, "cached_result": hit})
+			return
 	_layers.append({"kind": kind, "zoom": zoom, "rect": rect, "tiles": tiles,
-		"images": {}, "reach_m": reach_m})
+		"images": {}, "reach_m": reach_m, "cache_key": key})
 	for t in tiles:
 		_queue.append({"layer": _layers.size() - 1, "kind": kind, "zoom": zoom,
 			"tile": t, "attempt": 0})
@@ -301,9 +377,32 @@ func _finish() -> void:
 	var t1 := Time.get_ticks_msec()
 	var gen := _fetch_gen
 	var out := {}
+	var has_water_hit := not _water_cached.is_empty()
+	var need_worker := not has_water_hit
+	if not need_worker:
+		for layer in _layers:
+			if not (layer as Dictionary).has("cached_result"):
+				need_worker = true
+				break
+	if not need_worker:
+		var rings: Array = []
+		var drapes: Array = []
+		for layer in _layers:
+			var l: Dictionary = layer
+			if l["kind"] == "dem":
+				rings.append(l["cached_result"])
+			else:
+				drapes.append(l["cached_result"])
+		_water_bodies = {}
+		water_mask = _water_cached
+		timings = {"fetch_ms": fetch_ms, "assemble_ms": Time.get_ticks_msec() - t1,
+			"tiles": _queue.size(), "cached": _cached, "failed": _failed, "reused": true}
+		_busy = false
+		finished.emit(rings, drapes)
+		return
 	# Copies: a new fetch() refills _layers on this thread meanwhile.
 	var work := _assemble_all.bind(_layers.duplicate(true), _lat, _water_zoom,
-		_water_tiles.duplicate(), _water_bodies.duplicate(), out)
+		_water_tiles.duplicate(), _water_bodies.duplicate(), _water_cached, out)
 	if is_inside_tree():
 		await FrameTask.run(work, "FarField assemble", get_tree())
 	else:
@@ -317,12 +416,22 @@ func _finish() -> void:
 	if textures:
 		for i in (out["drapes"] as Array).size():
 			var d: Dictionary = out["drapes"][i]
-			d["texture"] = ImageTexture.create_from_image(d["image"])
-			if is_inside_tree() and i + 1 < (out["drapes"] as Array).size():
-				await get_tree().process_frame
-				if gen != _fetch_gen:
-					return
+			if d.get("texture", null) == null:
+				d["texture"] = ImageTexture.create_from_image(d["image"])
+				var dkey := str(d.get("_cache_key", ""))
+				if not dkey.is_empty() and not offline_mode:
+					_lru_put(_drape_cache, _drape_order, dkey, d, DRAPE_CACHE_MAX)
+				if is_inside_tree() and i + 1 < (out["drapes"] as Array).size():
+					await get_tree().process_frame
+					if gen != _fetch_gen:
+						return
+		for r: Dictionary in (out["rings"] as Array):
+			var rkey := str(r.get("_cache_key", ""))
+			if not rkey.is_empty() and not offline_mode:
+				_lru_put(_dem_cache, _dem_order, rkey, r, DEM_CACHE_MAX)
 	water_mask = out["water"]
+	if not water_mask.is_empty() and not has_water_hit and not _water_cache_key.is_empty() and not offline_mode:
+		_lru_put(_water_cache, _water_order, _water_cache_key, water_mask, WATER_CACHE_MAX)
 	timings = {"fetch_ms": fetch_ms, "assemble_ms": Time.get_ticks_msec() - t1,
 		"tiles": _queue.size(), "cached": _cached, "failed": _failed}
 	_busy = false
@@ -345,12 +454,14 @@ func _repair(bad: Array) -> void:
 ## Worker-thread half of _finish: fills `out` with rings, drapes (no
 ## texture yet) and the water mask.
 static func _assemble_all(layers: Array, lat: float, water_zoom: int,
-		water_tiles: Array[Vector2i], water_bodies: Dictionary, out: Dictionary) -> void:
+		water_tiles: Array[Vector2i], water_bodies: Dictionary, water_cached: Dictionary, out: Dictionary) -> void:
 	var rings: Array = []
 	var drapes: Array = []
 	var bad: Array = []  # [layer index, tile, path] of cached tiles that would not decode
 	var jobs: Array = []
 	for li in layers.size():
+		if (layers[li] as Dictionary).has("cached_result"):
+			continue
 		var images: Dictionary = (layers[li] as Dictionary)["images"]
 		for t in images.keys():
 			if images[t] is String:
@@ -384,12 +495,16 @@ static func _assemble_all(layers: Array, lat: float, water_zoom: int,
 		return  # _finish fetches those tiles again first
 	var valid_layers: Array = []
 	for layer in layers:
-		var images: Dictionary = (layer as Dictionary)["images"]
-		if images.size() < ((layer as Dictionary)["tiles"] as Array).size():
-			print("Far-field %s z%d incomplete (%d/%d tiles): layer dropped" % [
-				layer["kind"], layer["zoom"], images.size(), (layer["tiles"] as Array).size()])
+		var ld: Dictionary = layer
+		if ld.has("cached_result"):
+			valid_layers.append(ld)
 			continue
-		valid_layers.append(layer)
+		var images: Dictionary = ld["images"]
+		if images.size() < (ld["tiles"] as Array).size():
+			print("Far-field %s z%d incomplete (%d/%d tiles): layer dropped" % [
+				ld["kind"], ld["zoom"], images.size(), (ld["tiles"] as Array).size()])
+			continue
+		valid_layers.append(ld)
 	var vn := valid_layers.size()
 	var results: Array = []
 	results.resize(vn)
@@ -397,27 +512,45 @@ static func _assemble_all(layers: Array, lat: float, water_zoom: int,
 	if lchunks <= 1:
 		for i in vn:
 			var l: Dictionary = valid_layers[i]
-			results[i] = _assemble_dem(l) if l["kind"] == "dem" else _assemble_drape(l)
+			if l.has("cached_result"):
+				results[i] = l["cached_result"]
+			else:
+				var r: Dictionary = _assemble_dem(l) if l["kind"] == "dem" else _assemble_drape(l)
+				r["_cache_key"] = str(l.get("cache_key", ""))
+				results[i] = r
 	else:
 		var lgrp := WorkerThreadPool.add_group_task(func(c: int) -> void:
 			for i in range(vn * c / lchunks, vn * (c + 1) / lchunks):
 				var l: Dictionary = valid_layers[i]
-				results[i] = _assemble_dem(l) if l["kind"] == "dem" else _assemble_drape(l),
+				if l.has("cached_result"):
+					results[i] = l["cached_result"]
+				else:
+					var r: Dictionary = _assemble_dem(l) if l["kind"] == "dem" else _assemble_drape(l)
+					r["_cache_key"] = str(l.get("cache_key", ""))
+					results[i] = r,
 			lchunks, -1, true, "FarFieldLayers")
 		WorkerThreadPool.wait_for_group_task_completion(lgrp)
+	var fresh_rings: Array = []
 	for i in vn:
-		if (valid_layers[i] as Dictionary)["kind"] == "dem":
+		var l: Dictionary = valid_layers[i]
+		if l["kind"] == "dem":
 			rings.append(results[i])
+			if not l.has("cached_result"):
+				fresh_rings.append(results[i])
 		else:
 			drapes.append(results[i])
-	var t2 := Time.get_ticks_msec()
-	var despiked := DemDespike.clean_rings(rings, lat)
-	var t3 := Time.get_ticks_msec()
-	if despiked > 0:
-		print("Far-field DEM: %d spike pixels replaced in %d ms" % [despiked, t3 - t2])
-	var water := FarWaterMask.build(water_zoom, water_tiles, water_bodies)
-	print("Far water mask: %s in %d ms" % ["%d tiles z%d" % [water_tiles.size(), water_zoom]
-		if not water.is_empty() else "absent", Time.get_ticks_msec() - t3])
+	if not fresh_rings.is_empty():
+		var t2 := Time.get_ticks_msec()
+		var despiked := DemDespike.clean_rings(fresh_rings, lat)
+		var t3 := Time.get_ticks_msec()
+		if despiked > 0:
+			print("Far-field DEM: %d spike pixels replaced in %d ms" % [despiked, t3 - t2])
+	var t4 := Time.get_ticks_msec()
+	var water: Dictionary = water_cached if not water_cached.is_empty() \
+		else FarWaterMask.build(water_zoom, water_tiles, water_bodies)
+	if water_cached.is_empty():
+		print("Far water mask: %s in %d ms" % ["%d tiles z%d" % [water_tiles.size(), water_zoom]
+			if not water.is_empty() else "absent", Time.get_ticks_msec() - t4])
 	out["rings"] = rings
 	out["drapes"] = drapes
 	out["water"] = water

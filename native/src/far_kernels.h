@@ -42,6 +42,10 @@ public:
 	// LandmarkImpostor.bake's 4 orthographic cardinal RGBA8 views (N, E, S, W).
 	static Array rasterize_impostor_views(const Array &batches, const Vector3 &center,
 			double y_top, double span_y, double wx, double wz, const Vector3 &key_dir, int size);
+	// FarTerrainBuilder._far_terrain: z8 far-ring vertex grid + indices:
+	// [verts, normals, colors, uvs, indices].
+	static Array far_terrain_grid(int grid, const Dictionary &far_params, const Array &dem_rings,
+			const Dictionary &extra, const Array &water, const Dictionary &drape);
 };
 
 } // namespace godot

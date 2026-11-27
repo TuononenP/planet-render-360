@@ -18,6 +18,9 @@ func _init() -> void:
 	_test_helsinki_dem_guard()
 	_test_bilinear_resample_parity()
 	_test_tree_lod_native_parity()
+	_test_postpass_gate_preempt()
+	_test_satellite_tile_lru()
+	_test_far_terrain_grid_parity()
 	if _fails.is_empty():
 		print("BUILD AHEAD SPEED TEST OK")
 		quit(0)
@@ -242,3 +245,71 @@ func _test_tree_lod_native_parity() -> void:
 		if not g2.has(key) or int(g1[key][2]) != int(g2[key][2]):
 			_fails.append("TreeLod native assign group %s mismatch" % str(key))
 			return
+
+func _test_postpass_gate_preempt() -> void:
+	PostpassGate.reset()
+	var low_node := Node.new()
+	low_node.set_meta(PostpassGate.LOW_META, true)
+	var live_node := Node.new()
+	var log: Array[String] = []
+	PostpassGate.enter(low_node, func() -> void: log.append("low_start"),
+		func(_r: String) -> void: log.append("low_skip"), false, 10.0,
+		func() -> void: log.append("low_preempt"))
+	_check(PostpassGate.holds(low_node), "low request should hold idle slot")
+	PostpassGate.enter(live_node, func() -> void: log.append("live_start"),
+		func(_r: String) -> void: log.append("live_skip"), true, 10.0)
+	_check(PostpassGate.holds(live_node), "urgent live request must preempt in-flight low request")
+	_check(log == ["low_start", "low_preempt", "live_start"],
+		"preempt sequence mismatch: %s" % str(log))
+	_check(PostpassGate.waiting() == 1, "preempted low request should be re-queued")
+	PostpassGate.reset()
+	low_node.free()
+	live_node.free()
+
+func _test_satellite_tile_lru() -> void:
+	SatelliteFetcher.clear_static_caches()
+	var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	SatelliteFetcher._cache_put("k0", img)
+	_check(SatelliteFetcher._cache_get("k0") == img, "SatelliteFetcher tile LRU should return cached image")
+	for i in range(1, SatelliteFetcher.TILE_CACHE_MAX + 5):
+		SatelliteFetcher._cache_put("k%d" % i, img)
+	_check(SatelliteFetcher._cache_get("k0") == null, "SatelliteFetcher tile LRU should evict oldest entries")
+	SatelliteFetcher.clear_static_caches()
+
+func _test_far_terrain_grid_parity() -> void:
+	if not ClassDB.class_exists("FarKernels") or not ClassDB.class_has_method("FarKernels", "far_terrain_grid"):
+		print("FarKernels.far_terrain_grid not loaded; skipping parity check")
+		return
+	var data := LocationData.new()
+	data.latitude = 60.17
+	data.longitude = 24.94
+	data.grid_size = 16
+	data.heights = PackedFloat32Array()
+	data.heights.resize(256)
+	data.heights.fill(5.0)
+	data.water_level = 0.0
+	data.far_grid_size = 16
+	data.far_heights = PackedFloat32Array()
+	data.far_heights.resize(256)
+	for i in 256:
+		data.far_heights[i] = float(i % 16) * 2.0
+	var ground := GroundTruth.new(data)
+	var was := FarSampler._native
+	FarSampler._native = false
+	var m_script := FarTerrainBuilder._far_terrain(data, ground)
+	FarSampler._native = true
+	var m_native := FarTerrainBuilder._far_terrain(data, ground)
+	FarSampler._native = was
+	var a1 := m_script.mesh.surface_get_arrays(0)
+	var a2 := m_native.mesh.surface_get_arrays(0)
+	var v1: PackedVector3Array = a1[Mesh.ARRAY_VERTEX]
+	var v2: PackedVector3Array = a2[Mesh.ARRAY_VERTEX]
+	_check(v1.size() == v2.size(), "far_terrain_grid vertex count parity")
+	_check((a1[Mesh.ARRAY_INDEX] as PackedInt32Array) == (a2[Mesh.ARRAY_INDEX] as PackedInt32Array),
+		"far_terrain_grid index parity")
+	for i in mini(v1.size(), v2.size()):
+		if v1[i].distance_to(v2[i]) > 1e-3:
+			_fails.append("far_terrain_grid vertex %d mismatch: %s vs %s" % [i, v1[i], v2[i]])
+			break
+	m_script.free()
+	m_native.free()

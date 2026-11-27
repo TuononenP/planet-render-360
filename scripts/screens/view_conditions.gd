@@ -229,6 +229,44 @@ static func dress(world: Node, top: bool, v: View360, data: LocationData) -> voi
 			StreetLights.update_shadows(world, eye, night_amt, v._quality_preset)
 			AmbientLife.sync(world, data, v._ground, v._atmos, v._quality_preset)
 
+## Fast per-piece dresser for WorldHandoff staging: solves weather/snow/night
+## state ONCE per staged world instead of per-piece (~2,000x), filters road/roof
+## passes by layer, and defers whole-world shadow/ambient passes to finish_staged_dress.
+static func dress_for(v: View360, data: LocationData) -> Callable:
+	var wd := _weather_dict(v)
+	var code := v._atmos.weather_code if v._atmos != null else int(wd.get("code", -1))
+	var raining := code in ClimateModel.RAINING
+	var solar_elev := v._atmos.solar_elevation if v._atmos != null else 15.0
+	var st := WeatherDressing.solve(data, wd, _effective_date(v), solar_elev)
+	var snow_depth := float(st["climate_snow_depth"])
+	var snow_on := float(st["climate_snow_on"]) > 0.0 and snow_depth > 0.01
+	var has_atmos := v._atmos != null
+	var night_amt := CityLights.amount_for(v._atmos.night_amount, v._atmos.twilight_amount) if has_atmos else 0.0
+	return func(holder: Node, top: bool) -> void:
+		StreetGlow.apply_world(holder, data, top)
+		if top:
+			var layer := ""
+			if holder.get_child_count() == 1:
+				var ch := holder.get_child(0)
+				layer = str(ch.get_meta("lod_layer", ch.name))
+			if layer == "" or layer == "Roads":
+				_wet_roads(holder, 1.0 if raining else 0.0)
+			if layer == "" or layer in ["Buildings", "FarCity"]:
+				RoofSnow.apply(holder, snow_on, raining)
+				Icicles.apply(holder, snow_on, data, wd, snow_depth)
+		if has_atmos:
+			CityLights.apply(holder, night_amt)
+
+## Whole-world passes skipped during per-piece WorldHandoff staging, run once
+## when the staged world swaps in.
+static func finish_staged_dress(v: View360, world: Node, data: LocationData) -> void:
+	if v._atmos == null or world == null:
+		return
+	var night_amt := CityLights.amount_for(v._atmos.night_amount, v._atmos.twilight_amount)
+	var eye := v._rig.position if v._rig != null else Vector3.ZERO
+	StreetLights.update_shadows(world, eye, night_amt, v._quality_preset)
+	AmbientLife.sync(world, data, v._ground, v._atmos, v._quality_preset)
+
 ## Wet asphalt: lower roughness (a multiplier over the PBR map) and a
 ## darker albedo. Dry values are kept on the shared material, so the
 ## change is reversible and applies once per material.

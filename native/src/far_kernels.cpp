@@ -711,6 +711,128 @@ Array FarKernels::rasterize_impostor_views(const Array &batches_in, const Vector
 	return out;
 }
 
+Array FarKernels::far_terrain_grid(int grid, const Dictionary &far_params, const Array &dem_rings,
+		const Dictionary &extra, const Array &water, const Dictionary &drape) {
+	Far f = read_far(far_params, dem_rings);
+	if (grid < 2 || f.far == nullptr || f.far_keep.size() < (int64_t)grid * grid) {
+		return Array();
+	}
+	Climate cl;
+	cl.tl = extra["tl"];
+	cl.sl = extra["sl"];
+	cl.forest = extra["forest"];
+	cl.meadow = extra["meadow"];
+	const double step_m = extra["step_m"];
+	const double tuck_u = (double)extra["tuck_m"] * f.m2u;
+	const Rect2 wsafe = extra["wsafe"];
+	const double water_asl = asl_y(f, f.water_level_m);
+	std::vector<Poly> polys;
+	for (int64_t i = 0; i < water.size(); i++) {
+		Object *o = water[i];
+		if (o != nullptr) {
+			polys.push_back(read_poly(o));
+		}
+	}
+	const bool drape_empty = drape.is_empty();
+	double drape_n = 0.0;
+	Vector2 drape_origin, drape_size(1, 1);
+	if (!drape_empty) {
+		drape_n = (double)(1 << (int)drape["zoom"]) * 256.0;
+		drape_origin = drape["origin_px"];
+		Vector2i sz = drape["size_px"];
+		drape_size = Vector2((real_t)sz.x, (real_t)sz.y);
+	}
+	const int64_t total = (int64_t)grid * grid;
+	PackedVector3Array verts, normals;
+	PackedColorArray colors;
+	PackedVector2Array uvs;
+	verts.resize(total);
+	normals.resize(total);
+	colors.resize(total);
+	uvs.resize(total);
+	Vector3 *vp = verts.ptrw();
+	Vector3 *np = normals.ptrw();
+	Color *cp = colors.ptrw();
+	Vector2 *up = uvs.ptrw();
+	const float *fh = f.far;
+	const double r1 = OUTER_RADIUS_M * f.m2u;
+	const double inv_gm1 = 1.0 / (double)(grid - 1);
+	const double run_m = 2.0 * step_m;
+	parallel_for(grid, [&](int z) {
+		const double wz = ((double)z * inv_gm1 - f.fcy) * f.span_u;
+		const int z0 = Math::max(z - 1, 0);
+		const int z1 = Math::min(z + 1, grid - 1);
+		for (int x = 0; x < grid; x++) {
+			const int64_t idx = (int64_t)z * grid + x;
+			const double wx = ((double)x * inv_gm1 - f.fcx) * f.span_u;
+			const double raw = sea_floor(f, (double)fh[idx]);
+			double h = render_y(f, raw);
+			const Vector2 uvc = merc_uv(f, wx / f.m2u, wz / f.m2u);
+			if (Math::max(std::abs(wx), std::abs(wz)) < r1) {
+				h = blend_height_uv(f, wx, wz, uvc.x, uvc.y) - tuck_u;
+			}
+			vp[idx] = Vector3((real_t)wx, (real_t)h, (real_t)wz);
+			const double hx0 = sea_floor(f, (double)fh[(int64_t)z * grid + Math::max(x - 1, 0)]);
+			const double hx1 = sea_floor(f, (double)fh[(int64_t)z * grid + Math::min(x + 1, grid - 1)]);
+			const double hz0 = sea_floor(f, (double)fh[(int64_t)z0 * grid + x]);
+			const double hz1 = sea_floor(f, (double)fh[(int64_t)z1 * grid + x]);
+			const Vector3 nrm = Vector3((real_t)(-(hx1 - hx0) / run_m), 1.0f, (real_t)(-(hz1 - hz0) / run_m)).normalized();
+			np[idx] = nrm;
+			const Vector2 p((real_t)wx, (real_t)wz);
+			bool in_osm = false;
+			if (!(wsafe.has_area() && !wsafe.has_point(p))) {
+				for (const Poly &q : polys) {
+					if (q.contains(p)) {
+						in_osm = true;
+						break;
+					}
+				}
+			}
+			const int mv = f.mask.n > 0 ? f.mask.sample_uv(uvc.x, uvc.y) : MASK_NONE;
+			const bool wet = in_osm || (mv != MASK_NONE ? mv != MASK_LAND
+					: (water_asl == -3.0 ? raw < water_asl + 1.0 : raw < SEA_LEVEL_M));
+			cp[idx] = ramp_color(cl, nrm, asl_y(f, render_y(f, raw)), wet, hash((double)x * 1.3, (double)z * 1.7));
+			if (drape_empty) {
+				up[idx] = Vector2(-1.0f, -1.0f);
+			} else {
+				up[idx] = (Vector2((real_t)(uvc.x * drape_n), (real_t)(uvc.y * drape_n)) - drape_origin) / drape_size;
+			}
+		}
+	});
+	auto inside = [&](const Vector3 &v) {
+		return Math::max(std::abs((double)v.x), std::abs((double)v.z)) < r1;
+	};
+	PackedInt32Array indices;
+	indices.resize((int64_t)(grid - 1) * (grid - 1) * 6);
+	int32_t *ip = indices.ptrw();
+	int64_t ic = 0;
+	for (int z = 0; z < grid - 1; z++) {
+		for (int x = 0; x < grid - 1; x++) {
+			const int a = z * grid + x;
+			const int b = a + 1;
+			const int c = a + grid;
+			const int d = c + 1;
+			if (inside(vp[a]) && inside(vp[b]) && inside(vp[c]) && inside(vp[d])) {
+				continue;
+			}
+			ip[ic++] = a;
+			ip[ic++] = b;
+			ip[ic++] = c;
+			ip[ic++] = b;
+			ip[ic++] = d;
+			ip[ic++] = c;
+		}
+	}
+	indices.resize(ic);
+	Array out;
+	out.push_back(verts);
+	out.push_back(normals);
+	out.push_back(colors);
+	out.push_back(uvs);
+	out.push_back(indices);
+	return out;
+}
+
 void FarKernels::_bind_methods() {
 	ClassDB::bind_static_method("FarKernels",
 			D_METHOD("ring_positions", "radii", "segs", "params", "dem_rings"),
@@ -730,6 +852,9 @@ void FarKernels::_bind_methods() {
 	ClassDB::bind_static_method("FarKernels",
 			D_METHOD("rasterize_impostor_views", "batches", "center", "y_top", "span_y", "wx", "wz", "key_dir", "size"),
 			&FarKernels::rasterize_impostor_views);
+	ClassDB::bind_static_method("FarKernels",
+			D_METHOD("far_terrain_grid", "grid", "far_params", "dem_rings", "extra", "water", "drape"),
+			&FarKernels::far_terrain_grid);
 }
 
 } // namespace godot

@@ -35,16 +35,34 @@ func _build_land(ground) -> void:
 	if polys.is_empty():
 		return
 	_land_count = polys.size()
-	# Bounds from all polygon outer rings.
+	var indices: Array = ground._land_index
+	var use_index := indices.size() == polys.size()
+	# Bounds from precomputed PolygonIndex boxes (avoids scanning every vertex twice).
 	var mn := Vector2(INF, INF)
 	var mx := Vector2(-INF, -INF)
-	for poly in polys:
-		var pts: PackedVector2Array = (poly as Dictionary).get("points", PackedVector2Array())
-		for p in pts:
-			mn.x = minf(mn.x, p.x)
-			mn.y = minf(mn.y, p.y)
-			mx.x = maxf(mx.x, p.x)
-			mx.y = maxf(mx.y, p.y)
+	var boxes: Array[Rect2] = []
+	boxes.resize(polys.size())
+	for idx in polys.size():
+		var b := Rect2()
+		if use_index and indices[idx] != null and not (indices[idx] as PolygonIndex).is_empty():
+			b = (indices[idx] as PolygonIndex).bounds()
+			boxes[idx] = b
+			mn.x = minf(mn.x, b.position.x)
+			mn.y = minf(mn.y, b.position.y)
+			mx.x = maxf(mx.x, b.end.x)
+			mx.y = maxf(mx.y, b.end.y)
+		else:
+			var pts: PackedVector2Array = (polys[idx] as Dictionary).get("points", PackedVector2Array())
+			if pts.is_empty():
+				continue
+			b = Rect2(pts[0], Vector2.ZERO)
+			for p in pts:
+				b = b.expand(p)
+			boxes[idx] = b
+			mn.x = minf(mn.x, b.position.x)
+			mn.y = minf(mn.y, b.position.y)
+			mx.x = maxf(mx.x, b.end.x)
+			mx.y = maxf(mx.y, b.end.y)
 	if mn.x == INF:
 		return
 	var span := mx - mn
@@ -61,19 +79,11 @@ func _build_land(ground) -> void:
 	# For each polygon, mark cells its bbox overlaps (Array during build, PackedInt32Array after).
 	var tmp_cells := {}
 	for idx in polys.size():
-		var poly: Dictionary = polys[idx]
-		var pts: PackedVector2Array = poly.get("points", PackedVector2Array())
-		if pts.is_empty():
+		var bb: Rect2 = boxes[idx]
+		if bb.size == Vector2.ZERO and (polys[idx] as Dictionary).get("points", PackedVector2Array()).is_empty():
 			continue
-		var bmin := pts[0]
-		var bmax := pts[0]
-		for p in pts:
-			if p.x < bmin.x: bmin.x = p.x
-			elif p.x > bmax.x: bmax.x = p.x
-			if p.y < bmin.y: bmin.y = p.y
-			elif p.y > bmax.y: bmax.y = p.y
-		var c0 := _cell_of_land(bmin)
-		var c1 := _cell_of_land(bmax)
+		var c0 := _cell_of_land(bb.position)
+		var c1 := _cell_of_land(bb.end)
 		for cy in range(c0.y, c1.y + 1):
 			for cx in range(c0.x, c1.x + 1):
 				var key := cy * _land_grid_w + cx

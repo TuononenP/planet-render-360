@@ -32,6 +32,40 @@ const CACHE_DIR := "user://cache"
 const TILE_PX := 256
 const POOL_SIZE := 12  # parallel tile downloads; Ultra fetches 169 tiles
 const TILE_TIMEOUT := 20.0
+## Bounded in-memory LRU of decoded tile Images so overlapping streamed
+## stretches (40–60% shared tiles) skip disk read and JPEG decode.
+const TILE_CACHE_MAX := 192
+static var _tile_cache: Dictionary = {}
+static var _tile_order: Array[String] = []
+static var _tile_mutex := Mutex.new()
+
+static func clear_static_caches() -> void:
+	_tile_mutex.lock()
+	_tile_cache.clear()
+	_tile_order.clear()
+	_tile_mutex.unlock()
+
+static func _cache_get(path: String) -> Image:
+	_tile_mutex.lock()
+	var img: Image = null
+	if _tile_cache.has(path):
+		img = _tile_cache[path]
+		_tile_order.erase(path)
+		_tile_order.append(path)
+	_tile_mutex.unlock()
+	return img
+
+static func _cache_put(path: String, img: Image) -> void:
+	if path.is_empty() or img == null or img.is_empty():
+		return
+	_tile_mutex.lock()
+	_tile_cache[path] = img
+	_tile_order.erase(path)
+	_tile_order.append(path)
+	while _tile_order.size() > TILE_CACHE_MAX:
+		var evict := str(_tile_order.pop_front())
+		_tile_cache.erase(evict)
+	_tile_mutex.unlock()
 ## Web-mercator metres per pixel at the equator for zoom 0.
 const M_PX_Z0 := 156543.03392
 
@@ -154,11 +188,18 @@ func _start_mosaic(zoom: int, span: int) -> void:
 	var gen := _generation
 	var cached: Array[Vector2i] = []
 	for t in _tiles:
-		if FileAccess.file_exists(_cache_path(t)):
+		var path := _cache_path(t)
+		if textures and not offline_mode:
+			var mem := _cache_get(path)
+			if mem != null:
+				CacheStore.note_read(path)
+				_tile_done(t, mem)
+				continue
+		if FileAccess.file_exists(path):
 			if textures:
 				cached.append(t)
 			else:
-				CacheStore.note_read(_cache_path(t))
+				CacheStore.note_read(path)
 				_tile_done(t, null, true)
 		else:
 			_load_tile(t, gen)
@@ -200,7 +241,9 @@ func _finish_decode() -> void:
 		if images[i].is_empty():
 			_load_tile(tiles[i], gen)  # damaged file: the network path
 		else:
-			CacheStore.note_read(_cache_path(tiles[i]))
+			var p := _cache_path(tiles[i])
+			_cache_put(p, images[i])
+			CacheStore.note_read(p)
 			_tile_done(tiles[i], images[i])
 
 func _join_stitch() -> void:

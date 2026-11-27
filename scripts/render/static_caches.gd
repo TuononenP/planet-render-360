@@ -180,6 +180,7 @@ static func release_all() -> void:
 	AccentSun.refresh = Callable()
 	AccentSun._tween = null
 	PostpassGate._busy = null
+	PostpassGate._busy_entry.clear()
 	PostpassGate._queue.clear()
 	FarSurface._shader = null
 	ShoreRailings._white_mat = null
@@ -189,6 +190,8 @@ static func release_all() -> void:
 	OsmParseCache.clear()
 	ClimateFetcher.clear_static_caches()
 	FarCityFetcher.clear_static_caches()
+	FarFieldFetcher.clear_static_caches()
+	SatelliteFetcher.clear_static_caches()
 	LandcoverFetcher._inflight.clear()
 	HelsinkiLod2._decoded.clear()
 	HelsinkiLod2._decoded_order.clear()
@@ -214,7 +217,9 @@ static func trim_for_pressure(level: int) -> void:
 		return
 	PbrTextures._raw_images.clear()
 	OsmParseCache.clear()
+	SatelliteFetcher.clear_static_caches()
 	if level >= MemoryGuard.Level.CRITICAL:
+		FarFieldFetcher.clear_static_caches()
 		FacadeComposer.clear_cache()
 		StoreyComposer.clear_cache()
 		LandmarkBuilder.clear_cache()

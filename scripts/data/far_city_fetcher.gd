@@ -311,10 +311,13 @@ func fetch(lat: float, lon: float) -> void:
 			return
 		_parse_off_thread(bundled, true, false, true)
 		return
-	if coarse and not warm_only:
+	if coarse:
 		var near_mem := _lookup_near_parsed(_c_lat, _c_lon, REMAP_REUSE_M)
 		if not near_mem.is_empty():
 			_partial = false
+			if warm_only:
+				_emit_deferred(gen, int(near_mem["bytes"]), true, {"landuse": [], "towers": []})
+				return
 			_remap_off_thread(gen, near_mem)
 			return
 	_request()
