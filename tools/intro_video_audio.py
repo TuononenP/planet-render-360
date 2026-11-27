@@ -28,8 +28,8 @@ NARR_DIR = OUT_DIR / "narration"
 AUDIO_DIR = OUT_DIR / "audio"
 
 VOICE = "en-GB-SoniaNeural"
-RATE = "-4%"
-PITCH = "+0Hz"
+RATE = "+6%"
+PITCH = "+5Hz"
 SAMPLE_RATE = 48000
 FPS = 60
 XFADE_S = 0.75
@@ -51,9 +51,9 @@ SHOTS = [
         "min_s": 10.0,
         "mood": "wonder",
         "text": (
-            "Imagine choosing any point on Earth—a bustling harbour, an alpine valley, "
-            "or a quiet northern island—and stepping straight inside it in three hundred and sixty degrees. "
-            "Welcome to Planet Render Three-Sixty."
+            "Imagine picking any point on Earth—a bustling harbour, a dramatic alpine valley, "
+            "or a quiet northern island—and stepping right inside it in three hundred and sixty degrees! "
+            "Welcome to Planet Render Three-Sixty!"
         ),
     },
     {
@@ -86,12 +86,12 @@ SHOTS = [
         "min_s": 30.0,
         "mood": "bright",
         "text": (
-            "Let's begin in Helsinki, rendered to true metre scale. "
-            "Rising from the South Harbour, you can see moored Baltic ferries, sailboats, "
-            "the bright orange tents of Market Square, Allas Sea Pool, the SkyWheel, "
-            "and the gilded domes of Uspenski Cathedral perched on Katajanokka's granite ridge. "
-            "Switch to drone mode, and you can soar smoothly up to five hundred metres over the city, "
-            "gliding with natural momentum and obstacle-aware flight."
+            "Let's dive right into Helsinki—rendered to true metre scale! "
+            "Rising from the South Harbour, look at those moored Baltic ferries, sailboats, "
+            "the vibrant orange tents of Market Square, Allas Sea Pool, the SkyWheel, "
+            "and the gilded domes of Uspenski Cathedral gleaming on Katajanokka's granite ridge! "
+            "Switch into drone mode, and you can soar effortlessly up to five hundred metres over the city, "
+            "gliding with smooth momentum and smart, obstacle-aware flight."
         ),
     },
     {
@@ -125,12 +125,12 @@ SHOTS = [
         "min_s": 30.0,
         "mood": "timelapse",
         "text": (
-            "Every ray of light is driven by real astronomy. "
+            "Every single ray of light comes from real astronomy! "
             "Using NOAA solar positioning for your exact latitude and calendar date, "
-            "you can play an entire day as a seamless time-lapse. "
-            "Crisp afternoon softens into warm Nordic golden hour, twilight paints the sky in rose and indigo, "
-            "and as dusk deepens, thousands of apartment windows, street lamps, and floodlit facades "
-            "awaken beneath the stars and the Milky Way."
+            "you can play an entire day as a breathtaking time-lapse! "
+            "Bright afternoon melts into rich Nordic golden hour, twilight paints the sky in rose and indigo, "
+            "and as night falls, thousands of glowing windows, street lamps, and floodlit facades "
+            "burst to life beneath the stars and the Milky Way!"
         ),
     },
     {
@@ -162,11 +162,11 @@ SHOTS = [
         "min_s": 28.0,
         "mood": "spring",
         "text": (
-            "Now let's glide northwest into Helsinki's cultural heart on a fresh spring morning. "
+            "Now let's sweep northwest into Helsinki's cultural heart on a sparkling spring morning! "
             "Past the pink granite clock tower of Central Station, the curved zinc shell of Kiasma, "
             "and the sweeping spruce canopy of Oodi Central Library, "
             "we bank past Finland's monumental Parliament House and white-marble Finlandia Hall "
-            "overlooking the calm waters of Töölönlahti Bay."
+            "overlooking the shimmering waters of Töölönlahti Bay!"
         ),
     },
     {
@@ -199,11 +199,11 @@ SHOTS = [
         "min_s": 27.0,
         "mood": "storm",
         "text": (
-            "Weather in Planet Render Three-Sixty reshapes the entire atmosphere. "
-            "Follow live conditions from Open-Meteo or dial in a coastal thunderstorm: "
-            "brooding storm decks sweep overhead, rain streaks past the camera, "
+            "Weather in Planet Render Three-Sixty reshapes the entire world! "
+            "Follow live conditions from Open-Meteo, or dial up a dramatic coastal thunderstorm: "
+            "brooding storm clouds roll overhead, rain streaks past the lens, "
             "wet streets gleam with reflections, and real-time lightning flashes across the sky "
-            "above the eighteenth-century sea bastions of Suomenlinna Fortress."
+            "above the eighteenth-century sea bastions of Suomenlinna Fortress!"
         ),
     },
     {
@@ -218,10 +218,10 @@ SHOTS = [
         "min_s": 27.0,
         "mood": "winter",
         "text": (
-            "And then arrives Finnish winter. "
-            "Snow blankets every rooftop and square, the harbour chills into ice, "
-            "and pale low-angle sunlight washes the city in crisp silver light while snowflakes drift softly through the air. "
-            "Inside, glowing windows warm the twilight across Market Square and Helsinki Cathedral."
+            "And then arrives Finnish winter! "
+            "Fresh snow blankets every rooftop and square, the harbour chills into ice, "
+            "and crisp low-angle sunlight washes the city in silver light while snowflakes drift softly past the drone. "
+            "Inside, warm glowing windows light up the twilight across Market Square and Helsinki Cathedral!"
         ),
     },
     {
@@ -359,7 +359,7 @@ SHOTS = [
         "tail_s": 3.2,
         "min_s": 9.0,
         "mood": "finale",
-        "text": "Planet Render Three-Sixty. The whole world, from every angle.",
+        "text": "Planet Render Three-Sixty! The whole world, from every angle!",
     },
 ]
 
@@ -381,14 +381,19 @@ def probe_duration(path: Path) -> float:
     return float(out)
 
 
-def generate_narration(voice: str, redo: bool = False) -> list[dict]:
+def generate_narration(voice: str, redo: bool = False, keep_timing: bool = False) -> list[dict]:
     NARR_DIR.mkdir(parents=True, exist_ok=True)
+    prev_frames: dict[str, int] = {}
+    tl_path = OUT_DIR / "timeline.json"
+    if keep_timing and tl_path.exists():
+        old = json.loads(tl_path.read_text(encoding="utf-8"))
+        prev_frames = {s["id"]: int(s["frames"]) for s in old.get("shots", [])}
     timeline = []
     cursor_s = 0.0
     for idx, shot in enumerate(SHOTS):
         mp3_path = NARR_DIR / f"{shot['id']}.mp3"
         if redo or not mp3_path.exists() or mp3_path.stat().st_size < 1000:
-            print(f"[TTS] {shot['id']} ({voice})...", flush=True)
+            print(f"[TTS] {shot['id']} ({voice}, rate={RATE}, pitch={PITCH})...", flush=True)
             subprocess.run(
                 [
                     "uvx",
@@ -407,13 +412,19 @@ def generate_narration(voice: str, redo: bool = False) -> list[dict]:
                 check=True,
             )
         speech_s = probe_duration(mp3_path)
-        raw_dur = max(shot["min_s"], shot["lead_in_s"] + speech_s + shot["tail_s"])
-        # Round duration to exact 60 fps frame boundary
-        frames = int(math.ceil(raw_dur * FPS))
-        dur_s = frames / FPS
-        # Effective timeline start accounts for xfade overlap with previous clip
+        if shot["id"] in prev_frames:
+            frames = prev_frames[shot["id"]]
+            dur_s = frames / FPS
+            # Center energetic speech nicely inside the existing shot window
+            slack = max(0.4, dur_s - speech_s)
+            lead_in = min(shot["lead_in_s"], slack * 0.42)
+        else:
+            raw_dur = max(shot["min_s"], shot["lead_in_s"] + speech_s + shot["tail_s"])
+            frames = int(math.ceil(raw_dur * FPS))
+            dur_s = frames / FPS
+            lead_in = shot["lead_in_s"]
         start_s = cursor_s if idx == 0 else cursor_s - XFADE_S
-        speech_start_s = start_s + shot["lead_in_s"]
+        speech_start_s = start_s + lead_in
         entry = {
             **shot,
             "narration_file": str(mp3_path),
@@ -702,12 +713,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--voice", default=VOICE)
     ap.add_argument("--redo-tts", action="store_true")
+    ap.add_argument("--keep-timing", action="store_true")
     args = ap.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
-    timeline = generate_narration(args.voice, redo=args.redo_tts)
+    timeline = generate_narration(args.voice, redo=args.redo_tts, keep_timing=args.keep_timing)
     total_s = timeline[-1]["timeline_end_s"]
     total_frames = sum(s["frames"] for s in timeline)
     meta = {

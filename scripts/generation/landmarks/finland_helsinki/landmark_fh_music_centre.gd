@@ -23,18 +23,25 @@ const ENTRY := {"type": "helsinki_music_centre", "skyline_priority": 1, "name": 
 ## to the height of its neighbours.
 static func build(model: Node3D) -> void:
 	var lm := LandmarkMesh.new()
-	lm.use("Metal", LandmarkMaterials.pbr("concrete", "#2F7360", 2.5, 0.45, 0.55))
-	lm.use("Dark", LandmarkMaterials.pbr("concrete", "#235A4B", 2.5, 0.5, 0.4))
-	lm.use("Glass", LandmarkMaterials.paint("#4F858D", 0.2, 0.5))
-	lm.use("Frame", LandmarkMaterials.paint("#7C8A8C", 0.5, 0.5))
+	# Muted, dusty pre-patinated Nordic copper (weathered sage-grey, low sheen)
+	# and a dark charcoal membrane roof cap matching aerial views of Musiikkitalo.
+	lm.use("Metal", LandmarkMaterials.pbr("concrete", "#637970", 2.5, 0.78, 0.16))
+	lm.use("Dark", LandmarkMaterials.pbr("concrete", "#4C5E56", 2.5, 0.82, 0.12))
+	lm.use("Roof", LandmarkMaterials.pbr("concrete", "#4A4E52", 3.0, 0.88, 0.05))
+	lm.use("Glass", LandmarkMaterials.paint("#4D5E68", 0.16, 0.35))
+	lm.use("Frame", LandmarkMaterials.paint("#6F7A7D", 0.55, 0.35))
 	lm.use("Granite", LandmarkMaterials.pbr("stone", "#8A8782", 4.0))
 	var base := PackedVector2Array([Vector2(-42.6, -32.1), Vector2(-7.5, -43.5), Vector2(51.2, -33.6),
 		Vector2(43.5, 10.8), Vector2(43.0, 14.0), Vector2(-29.2, 14.0)])
-	lm.poly_prism("Metal", base, 0.0, 17.0)
-	lm.poly_prism("Dark", PackedVector2Array([Vector2(-36.0, -29.0), Vector2(-7.0, -38.0), Vector2(44.0, -30.0),
-		Vector2(38.0, 4.0), Vector2(-14.0, 6.0)]), 17.0, 20.0)
-	# The concert hall box on top, the roof held at 22 m.
-	FhU.blk(lm, "Metal", 4.0, 19.1, -13.0, 38.0, 2.0, 30.0)
+	lm.poly_prism("Metal", base, 0.0, 16.7)
+	lm.poly_prism("Roof", base, 16.7, 17.0)
+	var upper := PackedVector2Array([Vector2(-36.0, -29.0), Vector2(-7.0, -38.0), Vector2(44.0, -30.0),
+		Vector2(38.0, 4.0), Vector2(-14.0, 6.0)])
+	lm.poly_prism("Dark", upper, 17.0, 19.7)
+	lm.poly_prism("Roof", upper, 19.7, 20.0)
+	# The concert hall box on top, the roof held at 21.1 m.
+	FhU.blk(lm, "Metal", 4.0, 19.1, -13.0, 38.0, 1.7, 30.0)
+	FhU.blk(lm, "Roof", 4.0, 20.8, -13.0, 38.0, 0.3, 30.0)
 	# Glass foyer along the whole front: mullioned wall, frame and roof.
 	var fx0 := -24.0
 	var fx1 := 41.0
@@ -49,10 +56,11 @@ static func build(model: Node3D) -> void:
 	FhU.wall_run(lm, "Glass", Vector2(-41.26, -27.49), Vector2(-30.54, 9.39), Vector2.ZERO, 4.5, 3, 4.2, 7, 3.2, 1.2)
 	FhU.wall_run(lm, "Glass", Vector2(50.43, -29.16), Vector2(44.27, 6.36), Vector2.ZERO, 4.5, 3, 4.2, 6, 3.2, 1.2)
 	FhU.wall_run(lm, "Glass", Vector2(-1.63, -42.5), Vector2(45.3, -34.6), Vector2.ZERO, 4.5, 3, 4.2, 10, 3.2, 1.2)
-		# Hall volume rising on the slanted outline over the base.
+	# Hall volume rising on the slanted outline over the base.
 	var hall := PackedVector2Array([Vector2(-36.0, -28.5), Vector2(-10.5, -26.8), Vector2(34.4, -18.8),
 		Vector2(30.5, 9.0), Vector2(-28.0, 10.5)])
-	lm.poly_prism("Metal", hall, 17.0, 20.6)
+	lm.poly_prism("Metal", hall, 17.0, 20.3)
+	lm.poly_prism("Roof", hall, 20.3, 20.6)
 	# Pre-patinated copper skin: standing seams and panel joints.
 	for i in base.size():
 		var p := base[i]

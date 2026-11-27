@@ -7,7 +7,8 @@ extends SceneTree
 
 const WIDTH := 1920
 const HEIGHT := 1080
-const BITRATE := 24_000_000
+const BITRATE := 45_000_000
+const SUPERSAMPLE_SCALE := 1.5
 const PLACE_TIMEOUT_S := 600.0
 const WEATHER_WAIT_S := 15.0
 const SETTLE_FRAMES := 160
@@ -307,8 +308,10 @@ func _run() -> void:
 			child.queue_free()
 	UiPrefs.reduce_motion = false
 	main._settings.preset = int(a["preset"])
+	main._apply_preset(int(a["preset"]))
 
 	var view: View360 = main._view
+	view.set_quality_preset(int(a["preset"]))
 	view._governor.set_process(false)
 	view._weather.succeeded.connect(func(_t: float, _l: String, _c: float, _code: int) -> void: _weather_in = true)
 	view._weather.failed.connect(func(_r: String) -> void: _weather_in = true)
@@ -443,6 +446,22 @@ func _capture_drone(main: Node, view: View360, sid: String, spec: Dictionary, fr
 		view._container.stretch = false
 		view._viewport.size = Vector2i(WIDTH, HEIGHT)
 		view._hud.visible = false
+
+	# Lock Ultra desktop photoreal quality + 1.5x internal supersampling (2880x1620 -> 1920x1080)
+	view.set_quality_preset(RenderSettings.Preset.ULTRA)
+	view._governor.set_process(false)
+	view._viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	view._viewport.scaling_3d_scale = SUPERSAMPLE_SCALE
+	view._viewport.msaa_3d = Viewport.MSAA_4X
+	view._viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	if view._atmos != null and view._atmos.environment != null:
+		print("INTRO ULTRA CHECK %s: size=%s scale=%.2f sdfgi=%s ssil=%s ssr=%s vol_fog=%s" % [
+			sid, str(view._viewport.size), view._viewport.scaling_3d_scale,
+			str(view._atmos.environment.sdfgi_enabled),
+			str(view._atmos.environment.ssil_enabled),
+			str(view._atmos.environment.ssr_enabled),
+			str(view._atmos.environment.volumetric_fog_enabled),
+		])
 
 	# Configure date, weather, initial hour, and surface dressing
 	var weather_code := int(spec["weather"])
