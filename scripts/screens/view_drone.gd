@@ -169,7 +169,7 @@ func exit(v: View360, glide_home: bool = true) -> void:
 	elif not View360.can_move_in_place(xz, v._ground):
 		xz = xz.limit_length(View360.IN_PLACE_M - 1.0)
 	# On foot, on open ground: never inside a building.
-	var to := v._walk.landing(v, xz)
+	var to := v._walk.landing(v, xz, v._rig.position.y)
 	if to.distance_to(v._rig.position) < 0.5:
 		v._atmos.set_probe_origin(v._rig.position)
 		return

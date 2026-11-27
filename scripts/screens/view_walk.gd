@@ -39,11 +39,16 @@ const TAP_WAIT_S := 0.28
 const MAX_RAY_M := 1500.0
 const GLIDE_MIN_S := 0.6
 const GLIDE_MAX_S := 2.2
+## Maximum horizontal sub-step (m) so fast running or coarse frames still climb
+## stairs tread by tread and never tunnel through thin obstacles.
+const MAX_SUBSTEP_M := 0.35
 
 var _tap_at := Vector2.ZERO
 var _tap_ms := -1
 var _tap_seq := 0
 var _moving := false
+var _foot_y := NAN
+var _surface := WalkSurface.new()
 var _near: Array = []
 var _near_at := Vector2.INF
 var _spans := PackedVector3Array()
@@ -398,22 +403,29 @@ func buildings_near(v: View360, at: Vector2, radius: float) -> Array:
 	return ViewDrone.nearby(v._data.buildings, _spans, at, radius + BODY_M)
 
 ## Where a walker set down at `xz` stands: the nearest open ground
-## inside the walking area and out of the water, at eye height on foot.
-func landing(v: View360, xz: Vector2) -> Vector3:
-	var ground := v._ground
+## inside the walking area and out of the water (or on a walkable bridge/stair
+## above it), at eye height on foot.
+func landing(v: View360, xz: Vector2, near_foot_y: float = INF) -> Vector3:
 	var p := free_spot(solids_near(v, xz, FREE_SEARCH_M), xz, func(q: Vector2) -> bool:
-		return v.stream_enterable(q) and ground.water_at(q.x, q.y) <= DRY_M)
-	return Vector3(p.x, foot_y(v._data, v._ground, p), p.y)
+		return v.stream_enterable(q) and _surface.is_dry(v, q, near_foot_y))
+	var fy := _surface.floor_y(v, p, near_foot_y)
+	return Vector3(p.x, fy + EYE_M, p.y)
+
+## Eye Y on foot at `xz` in `v`, respecting stairs, bridges and other walkable
+## raised surfaces reachable from `cur_foot_y`.
+func foot_y_at(v: View360, xz: Vector2, cur_foot_y: float = INF) -> float:
+	return _surface.floor_y(v, xz, cur_foot_y) + EYE_M
 
 ## Glides to ground point `xz` (or the open ground beside it) keeping the
 ## look; false when it is past the built area (past the detailed square
 ## while streaming — a longer trip remains a Go there trip).
-func walk_to(v: View360, xz: Vector2) -> bool:
+func walk_to(v: View360, xz: Vector2, near_foot_y: float = INF) -> bool:
 	if v._data == null or v._rig == null or not v.stream_glide_enterable(xz):
 		return false
-	var to := landing(v, xz)
-	if v._ground.water_at(to.x, to.z) > DRY_M:
+	var to := landing(v, xz, near_foot_y)
+	if not _surface.is_dry(v, Vector2(to.x, to.z), near_foot_y):
 		return false  # No dry ground within reach of the tap: not a walk.
+	_foot_y = to.y - EYE_M
 	glide(v, to, v._rig.yaw, v._rig.pitch, glide_seconds(v._rig.position.distance_to(to)))
 	return true
 
@@ -453,11 +465,23 @@ func tap(v: View360, pos: Vector2) -> void:
 	if cam == null or v._ground == null:
 		return
 	# Screen point in the container's viewport (the SubViewport scales).
-	var hit := ground_hit(cam.global_position, cam.project_ray_normal(_to_viewport(v, pos)), v._ground)
+	var ray_dir := cam.project_ray_normal(_to_viewport(v, pos))
+	var mesh_hit := _surface.ray_hit(v, cam.global_position, ray_dir)
+	var hit := ground_hit(cam.global_position, ray_dir, v._ground)
+	var near_foot_y := INF
+	if hit != Vector2.INF:
+		near_foot_y = v._ground.height_at_world(hit.x, hit.y)
+	if mesh_hit != Vector3.INF:
+		var t_mesh := cam.global_position.distance_to(mesh_hit)
+		var t_ground := cam.global_position.distance_to(
+			Vector3(hit.x, near_foot_y, hit.y)) if hit != Vector2.INF else INF
+		if t_mesh < t_ground:
+			hit = Vector2(mesh_hit.x, mesh_hit.z)
+			near_foot_y = mesh_hit.y
 	if hit == Vector2.INF:
 		return
-	if not walk_to(v, hit):
-		if v._ground.water_at(hit.x, hit.y) > DRY_M:
+	if not walk_to(v, hit, near_foot_y):
+		if not _surface.is_dry(v, hit, near_foot_y):
 			ViewTools.say(v, "That's water", "You can't walk on water.", "neutral")
 		elif v._streamer.enabled:
 			ViewTools.say(v, "Too far to tap", "Walk or fly there — the way ahead builds as you go.", "neutral")
@@ -543,12 +567,51 @@ func process_keys(v: View360, delta: float) -> void:
 	if _tunnels_for != v._data:
 		_tunnels_for = v._data
 		_tunnel_segs = tunnel_segments(v._data)
-	if on_tunnel(_tunnel_segs, next):
-		pass  # In a tunnel the way is open under whatever stands above.
-	else:
-		next = step(solids, here, next)
-		next = dry_step(v._ground, here, next)
+	var cur_eye_foot := v._rig.position.y - EYE_M
+	if not _moving or is_nan(_foot_y) or absf(cur_eye_foot - _foot_y) > 1.5:
+		_foot_y = maxf(cur_eye_foot, LandmarkTerrain.floor_y(v._data, v._ground, here))
+	var foot_h := _foot_y
+	var delta_xz := next - here
+	var substeps := maxi(1, ceili(delta_xz.length() / MAX_SUBSTEP_M))
+	var step_xz := delta_xz / float(substeps)
+	var cur_xz := here
+	for _s in substeps:
+		var cand := cur_xz + step_xz
+		if on_tunnel(_tunnel_segs, cand):
+			cur_xz = cand
+			foot_h = LandmarkTerrain.floor_y(v._data, v._ground, cur_xz)
+			continue
+		var step_solids := _solids_for_elevation(solids, v._data, v._ground, cur_xz, foot_h)
+		cand = step(step_solids, cur_xz, cand)
+		cand = _dry_step_on_surface(v, cur_xz, cand, foot_h)
+		cur_xz = cand
+		foot_h = _surface.floor_y(v, cur_xz, foot_h)
+	_foot_y = foot_h
 	_moving = true
-	var y := lerpf(v._rig.position.y, foot_y(v._data, v._ground, next), 1.0 - exp(-10.0 * delta))
-	v._rig.position = Vector3(next.x, y, next.y)
+	var y := lerpf(v._rig.position.y, foot_h + EYE_M, 1.0 - exp(-10.0 * delta))
+	v._rig.position = Vector3(cur_xz.x, y, cur_xz.y)
 	v._on_look_changed()
+
+## Drops ground-level props (cars, fences, benches, trunks) when the walker is
+## elevated on a bridge or overpass well above the terrain beneath them.
+static func _solids_for_elevation(solids: Array, data: LocationData, ground: GroundTruth,
+		xz: Vector2, foot_h: float) -> Array:
+	if foot_h <= LandmarkTerrain.floor_y(data, ground, xz) + 2.5:
+		return solids
+	var out: Array = []
+	for s in solids:
+		var kind := str((s as Dictionary).get("kind", ""))
+		if kind in ["car", "tree", "furniture", "barrier"]:
+			continue
+		out.append(s)
+	return out
+
+## Like dry_step(), but allows stepping across water on a walkable raised
+## surface (bridge deck, quay, pier, pontoon) reachable from `foot_h`.
+func _dry_step_on_surface(v: View360, here: Vector2, next: Vector2, foot_h: float) -> Vector2:
+	if _surface.is_dry(v, next, foot_h) or not _surface.is_dry(v, here, foot_h):
+		return next
+	for candidate in [Vector2(next.x, here.y), Vector2(here.x, next.y)]:
+		if _surface.is_dry(v, candidate, foot_h):
+			return candidate
+	return here

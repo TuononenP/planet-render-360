@@ -17,7 +17,8 @@ static func seat(v: View360, data: LocationData, new_xz: Vector2, agl: float) ->
 		# when it does not — a set-down from flight, an authored
 		# island or quay floor — so the eye is right even standing
 		# still, where no lerp runs.
-		var foot := ViewWalk.foot_y(data, v._ground, new_xz)
+		v._walk._surface.invalidate()
+		var foot := v._walk.foot_y_at(v, new_xz, y - ViewWalk.EYE_M)
 		if absf(foot - y) > 0.5:
 			y = foot
 	v._rig.position = Vector3(new_xz.x, y, new_xz.y)
@@ -32,6 +33,9 @@ static func seat(v: View360, data: LocationData, new_xz: Vector2, agl: float) ->
 	v._walk._spans_for = null
 	v._walk._near_at = Vector2.INF
 	v._walk._near.clear()
+	v._walk._foot_y = NAN
+	if v._drone.on:
+		v._walk._surface.invalidate()
 	v._drone._obstacles.invalidate()
 	if v._drone.on:
 		# Momentum is frame-relative and survives the recentre: only
