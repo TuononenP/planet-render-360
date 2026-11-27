@@ -68,13 +68,21 @@ const MAX_STEP_S := 0.1
 const MAX_HEADLIGHT_TRAINS := 8
 const HEADLIGHT_ENERGY := 3.2
 const TAILLIGHT_ENERGY := 0.9
+## Moving trams run right up to a tunnel mouth (metres) and fade into it.
+const PORTAL_CLEAR_M := 2.0
+## Smooth per-instance fade distance (metres) at map edges and deck ends.
+const FADE_EDGE_M := 28.0
+## Hold off non-portal respawns when the camera is closer than this (metres).
+const MIN_SPAWN_EYE_M := 100.0
 
 var _trains: Array = []
 ## Stationed and terminus trains that do not move, kept as permanent occupancy
 ## blockers so moving trains never collide with parked rolling stock.
 var _static_trains: Array = []
+var _network: TramNetwork
 var _m2u := 1.0
 var _clock := 0.0
+var _eye := Vector2.ZERO
 ## The deck trams' shared cycle (s): the longest of their runs at cruise.
 var _deck_cycle := 0.0
 var _night_lights := false
@@ -97,6 +105,7 @@ static func attach(world: Node, data: LocationData, ground: GroundTruth) -> Vehi
 		var plan: Array = planned["Tram"] if planned.has("Tram") else TransitVehicles.plan(data, ground, mover._m2u)
 		mover._adopt(trams, "Tram", plan, data, ground, false)
 		mover._share(planned["TramZones"] if planned.has("TramZones") else zones_of(plan), "tram")
+		mover._init_network()
 	var trains := world.find_child("Trains", true, false)
 	if trains != null and not data.railways.is_empty():
 		var tplan: Array = planned["Train"] if planned.has("Train") else StationTrains.plan(data, ground, mover._m2u)
@@ -162,13 +171,17 @@ func count() -> int:
 func walker_solids() -> Array:
 	var out: Array = []
 	for t: Dictionary in _trains:
-		if bool(t["hidden"]):
+		if bool(t["hidden"]) or float(t.get("fade", 0.0)) >= 0.999:
 			continue
 		var route: TramRoute = t["route"]
 		var s := float(t["s"])
-		var mid := route.xz_at(s)
-		var ahead := route.xz_at(minf(s + 2.0, route.length_m))
-		var behind := route.xz_at(maxf(s - 2.0, 0.0))
+		var trans: Variant = t.get("trans")
+		var dir := float(t["dir"])
+		var mid := TramNetwork.transition_xz(route, dir, trans, s) if trans != null else route.xz_at(s)
+		var ahead := TramNetwork.transition_xz(route, dir, trans, s + 2.0) \
+			if trans != null else route.xz_at(minf(s + 2.0, route.length_m))
+		var behind := TramNetwork.transition_xz(route, dir, trans, s - 2.0) \
+			if trans != null else route.xz_at(maxf(s - 2.0, 0.0))
 		var f := (ahead - behind)
 		if f == Vector2.ZERO:
 			f = Vector2(1, 0)
@@ -194,6 +207,7 @@ func run_of(i: int) -> Array:
 func tick(delta: float, eye: Vector2) -> void:
 	if _trains.is_empty():
 		return
+	_eye = eye
 	var left := maxf(delta, 0.0)
 	while left > 0.0:
 		var dt := minf(left, MAX_STEP_S)
@@ -213,6 +227,7 @@ func tick(delta: float, eye: Vector2) -> void:
 func stop() -> void:
 	_trains.clear()
 	_static_trains.clear()
+	_network = null
 	if _lights_holder != null and is_instance_valid(_lights_holder):
 		_lights_holder.queue_free()
 	_lights_holder = null
@@ -231,7 +246,8 @@ static func motion(train: Dictionary, k: int, plan: Array, data: LocationData, g
 	var reach := float(train["length"]) * 0.5 + 1.0
 	var through := platform_only and bool(train.get("through", false))
 	var run := INF if (not platform_only or through) else TRAIN_RUN_M
-	var span := span_of(route, s0, reach, run, mouths, ground, m2u)
+	var span := span_of(route, s0, reach, run, mouths, ground, m2u, not platform_only)
+	var closed_full := (not platform_only) and route.closed and span.x <= 0.01 and span.y >= route.length_m - 0.01
 	var salt := TransitVehicles._hash(float(k), s0, 41.0 if platform_only else 17.0)
 	var stops := PackedFloat32Array()
 	if not platform_only:
@@ -239,7 +255,7 @@ static func motion(train: Dictionary, k: int, plan: Array, data: LocationData, g
 			if not (stop is Dictionary):
 				continue
 			var at := route.nearest(Vector2(float(stop.get("x", 0.0)), float(stop.get("z", 0.0))))
-			if at.y < TransitVehicles.SNAP_M and at.x > span.x and at.x < span.y:
+			if at.y < TransitVehicles.SNAP_M and (closed_full or (at.x > span.x and at.x < span.y)):
 				stops.append(at.x)
 	elif through:
 		# A through-train stops at its station platform(s) along the route,
@@ -261,10 +277,15 @@ static func motion(train: Dictionary, k: int, plan: Array, data: LocationData, g
 	sorted.sort()
 	if (not platform_only or through) and not dirs.has(route):
 		dirs[route] = _track_dir(route, plan, data.country)
-	return {"span": span, "salt": salt, "stops": sorted,
-		"dir": float(dirs[route]) if (not platform_only or through) else (1.0 if salt < 0.5 else -1.0),
+	var dir := float(dirs[route]) if (not platform_only or through) else (1.0 if salt < 0.5 else -1.0)
+	var lo_kind := "closed" if closed_full else _end_kind(route, span.x, -1.0, reach, mouths, ground, m2u)
+	var hi_kind := "closed" if closed_full else _end_kind(route, span.y, 1.0, reach, mouths, ground, m2u)
+	return {"span": span, "salt": salt, "stops": sorted, "dir": dir,
+		"closed_full": closed_full,
+		"entry_kind": lo_kind if dir > 0.0 else hi_kind,
+		"exit_kind": hi_kind if dir > 0.0 else lo_kind,
 		"deck_mid": NAN if platform_only else _deck_mid(route),
-		"signals": PackedFloat32Array() if platform_only else _signals(route, span, data)}
+		"signals": PackedFloat32Array() if platform_only else _signals(route, span, data, closed_full)}
 
 ## Takes the trains of `plan` whose nodes `holder` has (named `prefix`
 ## + train + "_" + section + "_near" / "_far" / "_shadow").
@@ -319,6 +340,10 @@ func _adopt(holder: Node, prefix: String, plan: Array, data: LocationData, groun
 			"dwell_range": TRAIN_DWELL_S if platform_only else DWELL_S,
 			"cruise": TRAIN_CRUISE_MS if platform_only else CRUISE_MS,
 			"loop": (not platform_only) or through, "kind": "rail" if platform_only else "tram", "hidden": false,
+			"closed_full": bool(mo.get("closed_full", false)),
+			"entry_kind": str(mo.get("entry_kind", "edge")),
+			"exit_kind": str(mo.get("exit_kind", "edge")),
+			"trans": null, "diverge_checked": -1.0, "fade": 0.0, "home": {},
 			"deck_mid": mo["deck_mid"],
 			"signals": mo["signals"],
 			"salt": salt, "target": NAN, "blocked": 0.0, "moved": false, "age": 0.0, "mid": route.xz_at(s0), "n": 0,
@@ -332,6 +357,39 @@ func _share(zones: Array, kind: String = "tram") -> void:
 	for t: Dictionary in _trains:
 		if str(t.get("kind", "tram")) == kind:
 			t["zones"] = TramRails.of(t["route"], zones)
+
+## Builds the switch transition graph for trams, turns isolated single-tram
+## interior dead-end stubs into shuttles, and snapshots each tram's home route.
+func _init_network() -> void:
+	_network = TramNetwork.build(_trains)
+	_network.apply_kinds(_trains)
+	var per_route := {}
+	for t: Dictionary in _trains:
+		if str(t.get("kind", "tram")) == "tram":
+			var r: TramRoute = t["route"]
+			per_route[r] = int(per_route.get(r, 0)) + 1
+	for t: Dictionary in _trains:
+		if str(t.get("kind", "tram")) != "tram":
+			continue
+		var r: TramRoute = t["route"]
+		if is_nan(float(t["deck_mid"])) and not bool(t["closed_full"]) \
+				and int(per_route.get(r, 0)) == 1 \
+				and str(t["exit_kind"]) == "dead_end" and str(t["entry_kind"]) != "switch":
+			# Isolated single-tram dead-end stub: shuttle back and forth instead of vanishing.
+			t["loop"] = false
+			var st: Array = (t["stops"] as Array).duplicate()
+			if not st.has(float(t["lo"])):
+				st.append(float(t["lo"]))
+			if not st.has(float(t["hi"])):
+				st.append(float(t["hi"]))
+			st.sort()
+			t["stops"] = st
+		t["home"] = {
+			"route": r, "lo": float(t["lo"]), "hi": float(t["hi"]), "dir": float(t["dir"]),
+			"stops": t["stops"], "signals": t["signals"], "zones": t["zones"],
+			"closed_full": bool(t["closed_full"]),
+			"entry_kind": str(t["entry_kind"]), "exit_kind": str(t["exit_kind"]),
+		}
 
 ## The way trams run along `route` (1 with its points, -1 against them):
 ## the driving side of `country` against its twin track (the nearest
@@ -385,13 +443,13 @@ static func _track_dir(route: TramRoute, plan: Array, country: String) -> float:
 
 ## Where traffic lights stand along `route` within `span` (metres): one
 ## per junction, from the mapped signals close to the track.
-static func _signals(route: TramRoute, span: Vector2, data: LocationData) -> PackedFloat32Array:
+static func _signals(route: TramRoute, span: Vector2, data: LocationData, closed_full: bool = false) -> PackedFloat32Array:
 	var found: Array = []
 	for f in data.street_furniture:
 		if not (f is Dictionary) or str(f.get("kind", "")) != "signals":
 			continue
 		var at := route.nearest(Vector2(float(f.get("x", 0.0)), float(f.get("z", 0.0))))
-		if at.y < SIGNAL_SNAP_M and at.x > span.x and at.x < span.y:
+		if at.y < SIGNAL_SNAP_M and (closed_full or (at.x > span.x and at.x < span.y)):
 			found.append(at.x)
 	found.sort()
 	var out := PackedFloat32Array()
@@ -407,11 +465,50 @@ func _red(route: TramRoute, s: float) -> bool:
 	var phase := fposmod(_clock + TransitVehicles._hash(p.x, p.y, 31.0) * SIGNAL_CYCLE_S, SIGNAL_CYCLE_S)
 	return phase < SIGNAL_CYCLE_S * SIGNAL_RED
 
+## Classifies why a route's open span ends at `end_s` heading `dir_out` (-1 at lo, +1 at hi):
+## "portal" (tunnel mouth), "edge" (near ground/data boundary), or "dead_end" (interior stop).
+static func _end_kind(route: TramRoute, end_s: float, dir_out: float, reach: float,
+		mouths: PackedVector2Array, ground: GroundTruth, m2u: float) -> String:
+	var probe := route.xz_at(clampf(end_s + dir_out * 6.0, 0.0, route.length_m))
+	var at := route.xz_at(end_s)
+	var portal_r := (PORTAL_CLEAR_M + reach + 10.0) * m2u
+	for m in mouths:
+		if m.distance_to(at) < portal_r or m.distance_to(probe) < portal_r:
+			return "portal"
+	if ground != null:
+		var beyond := route.xz_at(clampf(end_s + dir_out * (reach + 10.0), 0.0, route.length_m))
+		if not ground.is_inside(beyond.x, beyond.y):
+			return "edge"
+		var ext := ground.extent_m * m2u
+		if ext > 0.0 and (absf(at.x) > ext * 0.72 or absf(at.y) > ext * 0.72):
+			return "edge"
+	return "dead_end"
+
 ## The run [low, high] (metres along `route`) a train standing at `s0`
 ## may use: up to `run` each way, and not past a tunnel mouth, the edge
 ## of the data, a bridge with no known deck or the route's own ends.
+## With `portal_mode`, moving trams drive right up to tunnel mouths (PORTAL_CLEAR_M)
+## so they fade into the portal instead of vanishing in open daylight.
 static func span_of(route: TramRoute, s0: float, reach: float, run: float, mouths: PackedVector2Array,
-		ground: GroundTruth, m2u: float) -> Vector2:
+		ground: GroundTruth, m2u: float, portal_mode: bool = false) -> Vector2:
+	var mouth_clear := (PORTAL_CLEAR_M if portal_mode else TransitVehicles.TUNNEL_CLEAR_M + reach) * m2u
+	if route.closed and is_inf(run):
+		var all_ok := true
+		var u := 0.0
+		while u < route.length_m:
+			var p := route.xz_at(u)
+			if (ground != null and not ground.is_inside(p.x, p.y)) or route.unsupported(u, u + 5.0):
+				all_ok = false
+				break
+			for m in mouths:
+				if m.distance_to(p) < mouth_clear:
+					all_ok = false
+					break
+			if not all_ok:
+				break
+			u += 5.0
+		if all_ok:
+			return Vector2(0.0, route.length_m)
 	var lo := s0
 	var hi := s0
 	for dir in [-1.0, 1.0]:
@@ -425,7 +522,7 @@ static func span_of(route: TramRoute, s0: float, reach: float, run: float, mouth
 			var ok := (ground == null or ground.is_inside(p.x, p.y)) \
 				and not route.unsupported(next - reach, next + reach)
 			for m in mouths:
-				if m.distance_to(p) < (TransitVehicles.TUNNEL_CLEAR_M + reach) * m2u:
+				if m.distance_to(p) < mouth_clear:
 					ok = false
 					break
 			if not ok:
@@ -470,35 +567,85 @@ func _step(t: Dictionary, dt: float) -> void:
 	if float(t["dwell"]) > 0.0:
 		t["dwell"] = float(t["dwell"]) - dt
 		return
+	var route: TramRoute = t["route"]
 	var s := float(t["s"])
 	var v := float(t["v"])
 	var loop := bool(t["loop"])
-	if is_nan(float(t["target"])):
+	var closed_full := bool(t.get("closed_full", false))
+	var trans: Variant = t.get("trans")
+	var half := float(t["length"]) * 0.5
+	if trans == null and is_nan(float(t["target"])):
 		t["target"] = _next_stop(t) if loop else _next(t)
 	var dir := float(t["dir"])
-	var ahead := (float(t["target"]) - s) * dir
-	# A tram runs on through the end of its run (it leaves there).
-	var limit := INF if loop and is_inf(ahead) else sqrt(2.0 * BRAKE_MS2 * maxf(ahead, 0.0))
+	var ahead := INF
+	if trans == null and not is_nan(float(t["target"])):
+		var tgt := float(t["target"])
+		ahead = fposmod((tgt - s) * dir, route.length_m) if closed_full and not is_inf(tgt) else (tgt - s) * dir
+	# A looping tram runs on through the end of its run (or across a switch).
+	var limit := INF if (trans != null or (loop and is_inf(ahead))) else sqrt(2.0 * BRAKE_MS2 * maxf(ahead, 0.0))
 	# The train ahead on this route (moving or stationed), dwelling or not.
 	var gap := INF
 	var follow := FOLLOW_M * 1.8 if str(t.get("kind", "tram")) == "rail" else FOLLOW_M
 	var obstacles := _trains if _static_trains.is_empty() else _trains + _static_trains
 	for o: Dictionary in obstacles:
-		if o != t and o["route"] == t["route"] and not bool(o["hidden"]):
-			var ds := (float(o["s"]) - s) * dir
-			if ds > 0.0:
-				var room := ds - (float(o["length"]) + float(t["length"])) * 0.5 - follow
-				# One coming the other way closes the gap from both ends:
-				# each brakes for half of it.
-				if float(o["dir"]) * dir < 0.0 and float(o["v"]) > 0.1:
-					room *= 0.5
-				gap = minf(gap, room)
+		if o == t or bool(o["hidden"]):
+			continue
+		var ds := -1.0
+		var o_dir := float(o["dir"])
+		if o["route"] == route:
+			ds = fposmod((float(o["s"]) - s) * dir, route.length_m) if closed_full else (float(o["s"]) - s) * dir
+		elif o.get("trans") != null and (o["trans"] as Dictionary)["to"] == route:
+			var otr: Dictionary = o["trans"]
+			var o_s := float(otr["to_s"]) + float(otr["to_dir"]) * ((float(o["s"]) - float(otr["from_s"])) * o_dir)
+			o_dir = float(otr["to_dir"])
+			ds = fposmod((o_s - s) * dir, route.length_m) if closed_full else (o_s - s) * dir
+		elif trans != null and o["route"] == (trans as Dictionary)["to"]:
+			var tr: Dictionary = trans
+			var my_to_s := float(tr["to_s"]) + float(tr["to_dir"]) * ((s - float(tr["from_s"])) * dir)
+			var to_r: TramRoute = tr["to"]
+			var to_dir := float(tr["to_dir"])
+			ds = fposmod((float(o["s"]) - my_to_s) * to_dir, to_r.length_m) if to_r.closed else (float(o["s"]) - my_to_s) * to_dir
+			o_dir = o_dir * to_dir * dir
+		if ds > 0.0:
+			var room := ds - (float(o["length"]) + float(t["length"])) * 0.5 - follow
+			# One coming the other way closes the gap from both ends:
+			# each brakes for half of it.
+			if o_dir * dir < 0.0 and float(o["v"]) > 0.1:
+				room *= 0.5
+			gap = minf(gap, room)
 	if gap < INF:
 		limit = minf(limit, sqrt(2.0 * BRAKE_MS2 * maxf(gap, 0.0)))
-	if loop and not (t["signals"] as PackedFloat32Array).is_empty():
+	if trans == null and loop and not (t["signals"] as PackedFloat32Array).is_empty():
 		limit = minf(limit, _light_limit(t, s, v, dir))
+	# Switch transitions for trams: check diverging branches and outgoing merges.
+	if trans == null and _network != null and str(t.get("kind", "tram")) == "tram" and loop:
+		# Diverging switch along the route.
+		for dv: Dictionary in _network.diverges_of(route):
+			var at_s := float(dv["at_s"])
+			var front_past := ((s + dir * half) - at_s) * dir
+			if front_past >= -0.5 and front_past < 3.0 and absf(float(t["diverge_checked"]) - at_s) > 2.0:
+				t["diverge_checked"] = at_s
+				if TransitVehicles._hash(at_s, float(t["n"]), float(t["salt"]) * 13.0) < TramNetwork.DIVERGE_CHANCE \
+						and TramNetwork.target_clear(t, dv["to"], float(dv["to_s"]), float(dv["to_dir"]), obstacles, follow):
+					trans = {"to": dv["to"], "to_s": dv["to_s"], "to_dir": dv["to_dir"], "from_s": at_s}
+					t["trans"] = trans
+					t["target"] = NAN
+					break
+		# Merge switch at the exit end of the route.
+		if trans == null and str(t.get("exit_kind", "")) == "switch":
+			var mg := _network.merge_of(route)
+			if not mg.is_empty():
+				var dist_sw := (float(mg["from_s"]) - (s + dir * half)) * dir
+				if dist_sw <= float(t["cruise"]) * float(t["cruise"]) / (2.0 * BRAKE_MS2) + 12.0:
+					if not TramNetwork.target_clear(t, mg["to"], float(mg["to_s"]), float(mg["to_dir"]), obstacles, follow):
+						limit = minf(limit, sqrt(2.0 * BRAKE_MS2 * maxf(dist_sw - 2.0, 0.0)))
+					elif dist_sw <= 7.0:
+						trans = mg
+						t["trans"] = trans
+						t["target"] = NAN
 	# Another route's tram or train where tracks meet/cross: wait for it to pass.
-	limit = minf(limit, TramRails.limit(t, obstacles, dt, BRAKE_MS2, limit))
+	if trans == null:
+		limit = minf(limit, TramRails.limit(t, obstacles, dt, BRAKE_MS2, limit))
 	var target_v := minf(float(t["cruise"]), limit)
 	if v < target_v:
 		v = minf(v + ACCEL_MS2 * dt, target_v)
@@ -513,18 +660,39 @@ func _step(t: Dictionary, dt: float) -> void:
 	else:
 		t["blocked"] = 0.0
 	if v > 0.0:
-		s = clampf(s + v * dt * dir, float(t["lo"]), float(t["hi"]))
+		if trans != null:
+			s = s + v * dt * dir
+		elif closed_full:
+			s = fposmod(s + v * dt * dir, route.length_m)
+		else:
+			s = clampf(s + v * dt * dir, float(t["lo"]), float(t["hi"]))
 		t["s"] = s
 		t["moved"] = true
 	t["v"] = v
-	# Out at the end of its run: it leaves, and comes back in at the start.
-	if loop and (s <= float(t["lo"]) + 0.01 if dir < 0.0 else s >= float(t["hi"]) - 0.01):
+	# Commit switch handoff once the rear of the tram has cleared the switch.
+	if trans != null:
+		t["fade"] = 0.0
+		if (s - float((trans as Dictionary)["from_s"])) * dir >= half + 1.0:
+			_commit_transition(t)
+		return
+	t["fade"] = _fade_of(t, s)
+	if closed_full:
+		# Closed loop: never leaves the track, check stop arrival below.
+		pass
+	elif loop and str(t.get("exit_kind", "")) != "switch" \
+			and (s <= float(t["lo"]) + 0.01 if dir < 0.0 else s >= float(t["hi"]) - 0.01):
+		# Out at the end of its run (map edge or tunnel portal): leave and re-enter cleanly.
 		t["hidden"] = true
+		t["fade"] = 1.0
 		t["moved"] = true
 		t["target"] = NAN
 		return
 	# Arrived at the stop: stand and dwell.
-	ahead = (float(t["target"]) - s) * dir if not is_nan(float(t["target"])) else 1e9
+	if not is_nan(float(t["target"])):
+		var tgt := float(t["target"])
+		ahead = fposmod((tgt - s) * dir, route.length_m) if closed_full and not is_inf(tgt) else (tgt - s) * dir
+	else:
+		ahead = 1e9
 	if ahead <= 0.3 or (ahead < 1.0 and v < 0.3):
 		t["s"] = float(t["target"])
 		t["v"] = 0.0
@@ -536,15 +704,65 @@ func _step(t: Dictionary, dt: float) -> void:
 		t["dwell"] = lerpf(dwell.x, dwell.y, TransitVehicles._hash(s, float(n), float(t["salt"]) * 10.0))
 		t["target"] = NAN
 
+## Hands tram `t` over to its transition target route once its rear clears the switch.
+func _commit_transition(t: Dictionary) -> void:
+	var tr: Dictionary = t["trans"]
+	var to_route: TramRoute = tr["to"]
+	var over := (float(t["s"]) - float(tr["from_s"])) * float(t["dir"])
+	var to_dir := float(tr["to_dir"])
+	var meta: Dictionary = _network.route_meta[to_route]
+	var closed_full := bool(meta["closed_full"])
+	var new_s := float(tr["to_s"]) + to_dir * over
+	t["route"] = to_route
+	t["dir"] = to_dir
+	t["lo"] = float(meta["lo"])
+	t["hi"] = float(meta["hi"])
+	t["stops"] = meta["stops"]
+	t["signals"] = meta["signals"]
+	t["zones"] = meta["zones"]
+	t["closed_full"] = closed_full
+	t["entry_kind"] = str(meta["entry_kind"])
+	t["exit_kind"] = str(meta["exit_kind"])
+	t["s"] = fposmod(new_s, to_route.length_m) if closed_full else clampf(new_s, float(meta["lo"]), float(meta["hi"]))
+	t["trans"] = null
+	t["target"] = NAN
+	t["diverge_checked"] = -1.0
+	t["claims"] = {}
+	t["moved"] = true
+
+## Smooth per-instance fade [0..1] near map edges, tunnel portals, and deck ends.
+func _fade_of(t: Dictionary, s: float) -> float:
+	if bool(t["hidden"]):
+		return 1.0
+	if bool(t.get("closed_full", false)) or not bool(t["loop"]):
+		return 0.0
+	var dir := float(t["dir"])
+	var entry_s := float(t["lo"]) if dir > 0.0 else float(t["hi"])
+	var exit_s := float(t["hi"]) if dir > 0.0 else float(t["lo"])
+	var entry_kind := str(t.get("entry_kind", "edge"))
+	var exit_kind := str(t.get("exit_kind", "edge"))
+	var f := 0.0
+	if entry_kind != "switch" and entry_kind != "closed":
+		var span_in := float(t["length"]) if entry_kind == "portal" else FADE_EDGE_M
+		if span_in > 0.1:
+			f = maxf(f, clampf(1.0 - absf(s - entry_s) / span_in, 0.0, 1.0))
+	if exit_kind != "switch" and exit_kind != "closed":
+		var span_out := float(t["length"]) if exit_kind == "portal" else FADE_EDGE_M
+		if span_out > 0.1:
+			f = maxf(f, clampf(1.0 - absf(exit_s - s) / span_out, 0.0, 1.0))
+	return f * f * (3.0 - 2.0 * f)
+
 ## The next mapped stop ahead of tram `t`, or INF past the end of its run
 ## when there is none (it never turns round).
 func _next_stop(t: Dictionary) -> float:
 	var s := float(t["s"])
 	var dir := float(t["dir"])
+	var closed_full := bool(t.get("closed_full", false))
+	var total := (t["route"] as TramRoute).length_m
 	var best := INF
 	var found := INF * dir
 	for stop: float in t["stops"]:
-		var d := (stop - s) * dir
+		var d := fposmod((stop - s) * dir, total) if closed_full and total > 0.0 else (stop - s) * dir
 		if d > 0.5 and d < best:
 			best = d
 			found = stop
@@ -555,10 +773,12 @@ func _next_stop(t: Dictionary) -> float:
 ## too close to stop (it goes through on amber); INF otherwise.
 func _light_limit(t: Dictionary, s: float, v: float, dir: float) -> float:
 	var front := s + dir * float(t["length"]) * 0.5
+	var closed_full := bool(t.get("closed_full", false))
+	var total := (t["route"] as TramRoute).length_m
 	var d := INF
 	var sig := 0.0
 	for at: float in t["signals"]:
-		var ahead := (at - front) * dir
+		var ahead := fposmod((at - front) * dir, total) if closed_full and total > 0.0 else (at - front) * dir
 		if ahead >= -0.5 and ahead < d:
 			d = ahead
 			sig = at
@@ -571,8 +791,19 @@ func _light_limit(t: Dictionary, s: float, v: float, dir: float) -> float:
 ## A tram that left at the end of its run comes back in at its start,
 ## running, once that stretch is clear of the tram before it.
 func _enter(t: Dictionary) -> void:
+	# If this tram migrated across switches before leaving at a map edge,
+	# prefer re-entering at its home route when home has a boundary entry.
+	var home: Dictionary = t.get("home", {})
+	if not home.is_empty() and home["route"] != t["route"] \
+			and str(home.get("entry_kind", "")) != "switch":
+		for k in ["route", "lo", "hi", "dir", "stops", "signals", "zones", "closed_full", "entry_kind", "exit_kind"]:
+			t[k] = home[k]
 	var dir := float(t["dir"])
 	var start := float(t["lo"]) if dir > 0.0 else float(t["hi"])
+	# Never materialize a tram right in front of the camera at a non-portal boundary.
+	if str(t.get("entry_kind", "edge")) != "portal" \
+			and (t["route"] as TramRoute).xz_at(start).distance_to(_eye) < MIN_SPAWN_EYE_M * _m2u:
+		return
 	var follow := FOLLOW_M * 1.8 if str(t.get("kind", "tram")) == "rail" else FOLLOW_M
 	var obstacles := _trains if _static_trains.is_empty() else _trains + _static_trains
 	for o: Dictionary in obstacles:
@@ -585,6 +816,8 @@ func _enter(t: Dictionary) -> void:
 	t["hidden"] = false
 	t["s"] = start
 	t["v"] = float(t["cruise"])
+	t["fade"] = _fade_of(t, start)
+	t["diverge_checked"] = -1.0
 	t["target"] = NAN
 	t["moved"] = true
 
@@ -617,7 +850,14 @@ func _keep_time(t: Dictionary) -> void:
 	var gone := s < float(t["lo"]) or s > float(t["hi"])
 	t["hidden"] = gone
 	t["v"] = 0.0 if gone else float(t["cruise"])
-	t["s"] = clampf(s, float(t["lo"]), float(t["hi"]))
+	var clamped := clampf(s, float(t["lo"]), float(t["hi"]))
+	t["s"] = clamped
+	if gone:
+		t["fade"] = 1.0
+	else:
+		var d_end := minf(clamped - float(t["lo"]), float(t["hi"]) - clamped)
+		var f := clampf(1.0 - d_end / FADE_EDGE_M, 0.0, 1.0)
+		t["fade"] = f * f * (3.0 - 2.0 * f)
 	t["moved"] = true
 
 ## Puts every section of train `t` where its route says (as
@@ -626,9 +866,14 @@ func _pose(t: Dictionary) -> void:
 	var route: TramRoute = t["route"]
 	var s := float(t["s"])
 	var sections: Array = t["sections"]
-	var placed := route.place_train(s, sections)
-	t["mid"] = route.xz_at(s)
+	var trans: Variant = t.get("trans")
+	var placed := TramNetwork.place_transition(route, float(t["dir"]), s, sections, trans) \
+		if trans != null else route.place_train(s, sections)
+	t["mid"] = TramNetwork.transition_xz(route, float(t["dir"]), trans, s) \
+		if trans != null else route.xz_at(s)
 	t["moved"] = false
+	var fade := float(t.get("fade", 0.0))
+	var vis := not bool(t["hidden"]) and fade < 0.999
 	var rows: Array = t["nodes"]
 	for i in sections.size():
 		var pose := placed[i]
@@ -637,7 +882,9 @@ func _pose(t: Dictionary) -> void:
 		pose.basis = pose.basis.scaled(Vector3.ONE * _m2u)
 		for node: Node3D in rows[i]:
 			node.transform = pose
-			node.visible = not bool(t["hidden"])
+			node.visible = vis
+			if node is GeometryInstance3D:
+				(node as GeometryInstance3D).transparency = fade
 	_pose_vehicle_lights(t, placed, sections)
 
 func _attach_vehicle_lights(holder: Node, t: Dictionary) -> void:
@@ -726,9 +973,10 @@ func _sync_vehicle_lights(t: Dictionary, night: float) -> void:
 	var tail := t["taillight"] as OmniLight3D
 	if head == null or tail == null:
 		return
-	var on := night > 0.02 and not bool(t["hidden"])
+	var vis_k := 0.0 if bool(t["hidden"]) else (1.0 - float(t.get("fade", 0.0)))
+	var on := night > 0.02 and vis_k > 0.01
 	head.visible = on
 	tail.visible = on
 	if on:
-		head.light_energy = HEADLIGHT_ENERGY * night
-		tail.light_energy = TAILLIGHT_ENERGY * night
+		head.light_energy = HEADLIGHT_ENERGY * night * vis_k
+		tail.light_energy = TAILLIGHT_ENERGY * night * vis_k

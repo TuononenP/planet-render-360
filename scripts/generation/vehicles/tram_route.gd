@@ -53,6 +53,8 @@ var ways: Array = []
 ## ground (a bridge deck), NAN elsewhere; empty when none is.
 var heights := PackedFloat32Array()
 var length_m := 0.0
+## True when the route's last point rejoins its first at a smooth angle (turning loop / circle line).
+var closed := false
 var _m2u := 1.0
 var _ground: GroundTruth
 
@@ -182,6 +184,7 @@ static func chains(data: LocationData, ground: GroundTruth, m2u: float,
 		for k in range(1, route.points.size()):
 			route.cum.append(route.cum[k - 1] + route.points[k].distance_to(route.points[k - 1]))
 		route.length_m = route.cum[route.cum.size() - 1] / m2u
+		route.closed = _is_closed(route.points, tol)
 		BridgeTramDeck.apply(route, data, m2u)
 		if include_portals and ground != null:
 			_apply_rail_decks(route, data, ground, m2u)
@@ -447,6 +450,27 @@ static func _continuation(lines: Array, ends: Dictionary, used: Dictionary, tip:
 					best = e
 	return best
 
+## Whether `pts` forms a smooth closed loop (at least 3 segments, ends within `tol`,
+## and the closing turn no sharper than MAX_TURN_DEG).
+static func _is_closed(pts: PackedVector2Array, tol: float) -> bool:
+	if pts.size() < 4:
+		return false
+	var last := pts[pts.size() - 1]
+	if pts[0].distance_to(last) > tol:
+		return false
+	var end_dir := last - pts[pts.size() - 2]
+	var start_dir := pts[1] - pts[0]
+	if end_dir.length_squared() < 1e-8 or start_dir.length_squared() < 1e-8:
+		return false
+	return end_dir.normalized().dot(start_dir.normalized()) > cos(deg_to_rad(MAX_TURN_DEG))
+
+## Wraps arc length `u` (world units) on a closed loop, or clamps it on an open route.
+func _wrap_u(u: float) -> float:
+	var total := cum[cum.size() - 1]
+	if closed and total > 0.0:
+		return fposmod(u, total)
+	return clampf(u, 0.0, total)
+
 ## Segment index holding arc length `u` (world units).
 func _segment(u: float) -> int:
 	var lo := 0
@@ -459,16 +483,16 @@ func _segment(u: float) -> int:
 			hi = mid - 1
 	return lo
 
-## Point on the line at `s` metres (clamped to the route), world XZ.
+## Point on the line at `s` metres (wrapped on closed loops, clamped otherwise), world XZ.
 func xz_at(s: float) -> Vector2:
-	var u := clampf(s * _m2u, 0.0, cum[cum.size() - 1])
+	var u := _wrap_u(s * _m2u)
 	var i := _segment(u)
 	var span := cum[i + 1] - cum[i]
 	return points[i].lerp(points[i + 1], (u - cum[i]) / span if span > 0.0 else 0.0)
 
 ## The rail dict under `s`.
 func way_at(s: float) -> Dictionary:
-	return ways[_segment(clampf(s * _m2u, 0.0, cum[cum.size() - 1]))]
+	return ways[_segment(_wrap_u(s * _m2u))]
 
 ## Rail-head height over the ground for `rail`, as RailBuilder lays it
 ## (metres): flush street rails, a cable car's concrete bed, or rails
@@ -484,7 +508,7 @@ static func rail_lift_m(rail: Dictionary) -> float:
 func point_at(s: float) -> Vector3:
 	var p := xz_at(s)
 	if not heights.is_empty():
-		var u := clampf(s * _m2u, 0.0, cum[cum.size() - 1])
+		var u := _wrap_u(s * _m2u)
 		var i := _segment(u)
 		if not is_nan(heights[i]) and not is_nan(heights[i + 1]):
 			var span := cum[i + 1] - cum[i]

@@ -78,8 +78,8 @@ func _run() -> void:
 				bad = true
 				break
 			var p: Vector2 = (run[0] as TramRoute).xz_at(s)
-			if p.x > 300.0 - TransitVehicles.TUNNEL_CLEAR_M + 1.0 and absf(p.y + 200.0) < 1.0 and p.x > 270.0:
-				failures.append("train %d ran into the tunnel mouth at %s" % [i, p])
+			if p.x > 300.0 + 1.0 and absf(p.y + 200.0) < 1.0:
+				failures.append("train %d ran past the tunnel mouth at %s" % [i, p])
 				bad = true
 				break
 			moved = moved or absf(s - float(start[i])) > 1.0
@@ -125,6 +125,10 @@ func _run() -> void:
 	_check_platform_motion(failures, data, ground)
 	_check_never_stops(failures)
 	_check_junctions(failures)
+	_check_closed_loop(failures)
+	_check_switch_transitions(failures)
+	_check_dead_end_shuttle(failures)
+	_check_fade_and_eye_guard(failures)
 	_finish(failures, world)
 
 ## The motion facts compute_plans works out ahead (on a worker) give the same
@@ -386,6 +390,167 @@ func _body_gap(t: Dictionary, o: Dictionary, m2u: float) -> float:
 			y += 1.0
 		x += 1.0
 	return best / m2u
+
+## A closed turning loop: TramRoute marks it closed, and trams circulate
+## continuously around the loop without ever hiding or fading out.
+func _check_closed_loop(failures: Array[String]) -> void:
+	var data := _data()
+	# Octagonal closed loop (~640 m perimeter) with smooth 45-deg corners (< MAX_TURN_DEG).
+	var pts: Array = []
+	var n := 16
+	var r := 100.0
+	for k in range(n + 1):
+		var a := TAU * float(k % n) / float(n)
+		pts.append(Vector2(cos(a) * r, sin(a) * r))
+	data.railways = [_rail({"gauge": "1000"}, pts)]
+	data.tram_stops.append({"x": r, "z": 0.0, "name": "Loop East"})
+	data.tram_stops.append({"x": -r, "z": 0.0, "name": "Loop West"})
+	var ground := GroundTruth.new(data)
+	var world := Node3D.new()
+	TransitVehicles.build(world, data, ground)
+	var mover := VehicleMover.attach(world, data, ground)
+	if mover == null or mover.count() == 0:
+		failures.append("closed loop should carry at least one tram")
+		world.free()
+		return
+	var route: TramRoute = mover._trains[0]["route"]
+	if not route.closed or not bool(mover._trains[0]["closed_full"]):
+		failures.append("closed loop route should be marked closed and closed_full")
+	var wrapped := false
+	var prev_s := float(mover._trains[0]["s"])
+	for step in 4000:
+		mover.tick(0.1, Vector2.ZERO)
+		for t: Dictionary in mover._trains:
+			if bool(t["hidden"]):
+				failures.append("tram on closed loop should never hide")
+				world.free()
+				return
+			if float(t["fade"]) > 0.001:
+				failures.append("tram on closed loop should never fade out")
+				world.free()
+				return
+		var cur_s := float(mover._trains[0]["s"])
+		if absf(cur_s - prev_s) > route.length_m * 0.5:
+			wrapped = true
+		prev_s = cur_s
+	if not wrapped:
+		failures.append("tram on closed loop should wrap continuously across the seam")
+	world.free()
+
+## A branch merging smoothly into a main track: the tram crosses the switch
+## onto the main track instead of vanishing mid-city.
+func _check_switch_transitions(failures: Array[String]) -> void:
+	var data := _data()
+	data.country = "FI"
+	# Twin main tracks (south = eastbound, north = westbound) plus a twin-track
+	# branch from the southwest (eastbound/northbound track merges into south main,
+	# westbound/southbound track diverges from north main).
+	data.railways = [
+		_rail({"gauge": "1000"}, [Vector2(-500, -196.4), Vector2(400, -196.4)]),
+		_rail({"gauge": "1000"}, [Vector2(-500, -200.0), Vector2(400, -200.0)]),
+		_rail({"gauge": "1000"}, [Vector2(-500, 120.0), Vector2(-240, -140.0), Vector2(-170, -188.0), Vector2(-120, -196.4)]),
+		_rail({"gauge": "1000"}, [Vector2(-503.0, 117.0), Vector2(-243.0, -143.0), Vector2(-173.0, -191.0), Vector2(-120, -200.0)]),
+	]
+	for i in 4:
+		data.tram_stops.append({"x": -460.0 + 70.0 * float(i), "z": 80.0 - 70.0 * float(i), "name": "Br %d" % i})
+	var ground := GroundTruth.new(data)
+	var world := Node3D.new()
+	TransitVehicles.build(world, data, ground)
+	var mover := VehicleMover.attach(world, data, ground)
+	if mover == null or mover._network == null:
+		failures.append("switch test should build a TramNetwork")
+		world.free()
+		return
+	if mover._network.merges.is_empty():
+		failures.append("branch ending on main track should produce a merge transition")
+		world.free()
+		return
+	var init_routes := []
+	for t: Dictionary in mover._trains:
+		init_routes.append(t["route"])
+	var transitioned := false
+	for step in 4000:
+		mover.tick(0.1, Vector2(0.0, 500.0))
+		for i in mover.count():
+			if mover._trains[i]["route"] != init_routes[i]:
+				transitioned = true
+				break
+		if transitioned:
+			break
+	if not transitioned:
+		failures.append("tram on merging branch should seamlessly switch onto the main track")
+	world.free()
+
+## An isolated single-tram dead-end stub inside the map brakes, dwells, and
+## reverses direction instead of vanishing into thin air.
+func _check_dead_end_shuttle(failures: Array[String]) -> void:
+	var data := _data()
+	data.railways = [_rail({"gauge": "1000"}, [Vector2(-260, -120), Vector2(260, -120)])]
+	var ground := GroundTruth.new(data)
+	var world := Node3D.new()
+	TransitVehicles.build(world, data, ground)
+	var mover := VehicleMover.attach(world, data, ground)
+	if mover == null or mover.count() != 1:
+		failures.append("dead-end stub should carry 1 shuttle tram (got %d)" % (0 if mover == null else mover.count()))
+		world.free()
+		return
+	var init_dir := float(mover._trains[0]["dir"])
+	var reversed := false
+	for step in 3000:
+		mover.tick(0.1, Vector2.ZERO)
+		if bool(mover._trains[0]["hidden"]):
+			failures.append("dead-end shuttle tram should never vanish")
+			world.free()
+			return
+		if float(mover._trains[0]["dir"]) != init_dir:
+			reversed = true
+	if not reversed:
+		failures.append("dead-end shuttle tram should reverse at its terminus")
+	world.free()
+
+## At a tunnel portal, trams fade smoothly via GeometryInstance3D.transparency
+## (intermediate values between 0 and 1, not binary pop), and at a non-portal
+## boundary _enter() holds off while the camera is standing right next to it.
+func _check_fade_and_eye_guard(failures: Array[String]) -> void:
+	var data := _data()
+	data.country = "FI"
+	data.railways = [
+		_rail({"gauge": "1000"}, [Vector2(-500, -196.4), Vector2(200, -196.4)]),
+		_rail({"gauge": "1000", "tunnel": "yes"}, [Vector2(200, -196.4), Vector2(400, -196.4)]),
+		_rail({"gauge": "1000"}, [Vector2(-500, -200.0), Vector2(200, -200.0)]),
+		_rail({"gauge": "1000", "tunnel": "yes"}, [Vector2(200, -200.0), Vector2(400, -200.0)]),
+	]
+	var ground := GroundTruth.new(data)
+	var world := Node3D.new()
+	TransitVehicles.build(world, data, ground)
+	var mover := VehicleMover.attach(world, data, ground)
+	if mover == null or mover.count() == 0:
+		failures.append("portal fade test should have trams")
+		world.free()
+		return
+	var saw_mid_fade := false
+	for step in 4000:
+		mover.tick(0.1, Vector2(0.0, 500.0))
+		for t: Dictionary in mover._trains:
+			var f := float(t["fade"])
+			if f > 0.05 and f < 0.95:
+				saw_mid_fade = true
+				break
+		if saw_mid_fade:
+			break
+	if not saw_mid_fade:
+		failures.append("trams leaving/entering a tunnel portal should fade smoothly (0 < fade < 1)")
+	# Eye guard: a hidden tram will not materialize at a non-portal entry while eye stands there.
+	for t: Dictionary in mover._trains:
+		if str(t.get("entry_kind", "")) != "portal":
+			var entry_s := float(t["lo"]) if float(t["dir"]) > 0.0 else float(t["hi"])
+			var entry_p: Vector2 = (t["route"] as TramRoute).xz_at(entry_s)
+			t["hidden"] = true
+			mover.tick(0.1, entry_p)
+			if not bool(t["hidden"]):
+				failures.append("hidden tram should not materialize at a non-portal entry right at the camera")
+			break
+	world.free()
 
 func _finish(failures: Array[String], world: Node) -> void:
 	world.free()
