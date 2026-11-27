@@ -56,6 +56,11 @@ func _init() -> void:
 		failures.append("the snow preroll must stay cheap: %f s at %d fps" % [fall.preprocess, fall.fixed_fps])
 	if not Precipitation.VEIL_SHADER.contains("col_id") or not Precipitation.SHADER.contains("INSTANCE_ID"):
 		failures.append("snow veil columns and near-field particles must decorrelate vertical rows")
+	if not Precipitation.VEIL_SHADER.contains("v_hash3") or not Precipitation.VEIL_SHADER.contains("snow_pass") or not Precipitation.SHADER.contains("hash31"):
+		failures.append("snow shaders must use trig-free hashing and multi-layer veil passes")
+	var veil_mat := (fall.get_node("Veil0") as MeshInstance3D).material_override as ShaderMaterial
+	if float(veil_mat.get_shader_parameter("slant")) <= 0.0:
+		failures.append("snow veil must receive wind slant uniform")
 	# Night snow goes dark with the sky instead of glowing.
 	Precipitation.set_light(fall, Color(0.02, 0.02, 0.03), true)
 	var flake: Color = ((fall.draw_pass_1 as QuadMesh).material as ShaderMaterial).get_shader_parameter("tint")

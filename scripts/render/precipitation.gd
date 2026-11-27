@@ -62,8 +62,14 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 #endif
 
 varying float fade;
-// Snow: x the flake's seed, y how out of focus it is (0 sharp .. 1).
-varying vec2 flake;
+// Snow: x the flake's seed, y how out of focus it is (0 sharp .. 1), z size/detail weight.
+varying vec3 flake;
+
+vec3 hash31(float p) {
+	vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
 
 void vertex() {
 	// world_vertex_coords: VERTEX arrives in world space with the particle's
@@ -73,23 +79,25 @@ void vertex() {
 	// scale from it put every flake at one point and none was ever seen.
 	vec2 corner = vec2(UV.x - 0.5, 0.5 - UV.y);
 	vec3 c = VERTEX - vec3(corner, 0.0);
-	// Per-particle size and seed from its index.
-	float h1 = fract(sin(float(INSTANCE_ID) * 12.9898 + 1.7) * 43758.5453);
+	// Per-particle size, seed and vertical jitter from a trig-free hash.
+	vec3 rnd = hash31(float(INSTANCE_ID) + 17.31);
+	float h1 = rnd.x;
 	float s = mix(snow ? 0.5 : 0.7, snow ? 1.7 : 1.3, h1);
-	float seed = fract(sin(float(INSTANCE_ID) * 78.233 + 3.1) * 43758.5453);
+	float seed = rnd.y;
+	float k = snow ? clamp((s - 0.5) / 1.2, 0.0, 1.0) : 0.0;
 	if (snow) {
 		// Decorrelate particles born on the same 15 Hz tick so none share a plane.
-		float hy = fract(sin(float(INSTANCE_ID) * 41.63 + 5.7) * 43758.5453);
-		c.y += (hy - 0.5) * 3.2;
-		// Flakes wander as they fall: a path that is a function of height.
+		c.y += (rnd.z - 0.5) * 3.2;
+		// Lighter flakes flutter and swirl more; heavier clumps fall steadier.
+		float flutter = mix(1.25, 0.65, k);
 		float ph = seed * 6.2831853;
-		c.x += sin(c.y * 1.1 + ph) * 0.35 + sin(c.y * 2.9 + ph * 2.0) * 0.1;
-		c.z += cos(c.y * 0.9 + ph * 1.7) * 0.35;
+		c.x += (sin(c.y * 1.1 + ph) * 0.35 + sin(c.y * 2.9 + ph * 2.0) * 0.12) * flutter;
+		c.z += (cos(c.y * 0.9 + ph * 1.7) * 0.35 + cos(c.y * 2.4 - ph * 1.3) * 0.10) * flutter;
 		// Gusts: the wind rises and falls every several seconds and
 		// sweeps the air downwind, a front that rolls through the box.
 		float front = dot(c.xz, wind_xz) * 0.08;
 		float gust = sin(TIME * 0.35 - front) * 0.6 + sin(TIME * 0.83 - front * 1.7 + 1.3) * 0.4;
-		c.xz += wind_xz * gust * 1.4 + vec2(-wind_xz.y, wind_xz.x) * sin(TIME * 0.5 - front + ph) * 0.25;
+		c.xz += wind_xz * gust * (1.1 + 0.45 * flutter) + vec2(-wind_xz.y, wind_xz.x) * sin(TIME * 0.5 - front + ph) * 0.28 * flutter;
 	}
 	vec3 to_cam = CAMERA_POSITION_WORLD - c;
 	float dist = max(length(to_cam), 0.05);
@@ -107,7 +115,6 @@ void vertex() {
 	float blur = 0.0;
 	if (snow) {
 		// Most flakes are small; the odd one is a clump of several.
-		float k = clamp((s - 0.5) / 1.2, 0.0, 1.0);
 		size = quad_m * (0.55 + 1.9 * k * k * k);
 		// Close to the lens a flake is out of focus: bigger and fainter.
 		blur = 1.0 - smoothstep(0.3, 1.6, dist);
@@ -127,13 +134,15 @@ void vertex() {
 	// shine from above, so it is lit as a surface facing up (facing the
 	// eye, a lamp overhead met it edge-on and it never flared).
 	NORMAL = vec3(0.0, 1.0, 0.0);
-	// No huge smears against the lens; no visible edge at the box's reach.
+	// No huge smears against the lens; no visible edge at the box's reach or top/bottom.
 	float near_fade = snow ? smoothstep(0.12, 0.5, dist) / (1.0 + 2.6 * blur * blur) : smoothstep(0.4, 2.2, dist);
-	fade = energy * near_fade * (1.0 - smoothstep(reach_m * 0.7, reach_m * 1.15, dist));
+	float dy = c.y - CAMERA_POSITION_WORLD.y;
+	float vert_fade = snow ? smoothstep(-6.5, -2.5, dy) * (1.0 - smoothstep(11.5, 16.5, dy)) : 1.0;
+	fade = energy * near_fade * vert_fade * (1.0 - smoothstep(reach_m * 0.7, reach_m * 1.15, dist));
 	// No per-particle age fade: INSTANCE_CUSTOM never carried the age
 	// here and the fade zeroed every flake (they had never drawn). The
-	// box's reach fade above keeps births and deaths out of sight.
-	flake = vec2(seed, blur);
+	// box's reach and vertical fades above keep births and deaths out of sight.
+	flake = vec3(seed, blur, k * energy);
 }
 
 void fragment() {
@@ -141,11 +150,34 @@ void fragment() {
 	float a;
 	vec3 col = tint;
 	if (snow) {
-		// A flake is no disc: a tumbling, slightly flattened blob.
-		float ang = TIME * (0.8 + 2.2 * flake.x) + flake.x * 40.0;
-		vec2 r = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * q;
-		r.x /= 0.62 + 0.38 * fract(flake.x * 7.3);
-		a = 1.0 - smoothstep(mix(0.35, 0.0, flake.y), 1.0, length(r));
+		// 3D tumbling: spin in screen plane and foreshorten as the flake flips.
+		float spin_dir = flake.x > 0.5 ? 1.0 : -1.0;
+		float ang = TIME * (0.7 + 1.9 * fract(flake.x * 3.7)) * spin_dir + flake.x * 40.0;
+		float ca = cos(ang);
+		float sa = sin(ang);
+		vec2 r = mat2(vec2(ca, sa), vec2(-sa, ca)) * q;
+		float tumble = TIME * (1.1 + 1.8 * fract(flake.x * 11.3)) + flake.x * 23.0;
+		float aspect = mix(0.58 + 0.42 * abs(sin(tumble)), 1.0, flake.y);
+		r.x /= mix(aspect, 1.0, 0.25);
+		// Organic irregular clump / feathered silhouette for in-focus flakes;
+		// fades smoothly to a soft disc when tiny or out of focus.
+		float d = length(r);
+		float detail = clamp(flake.z, 0.0, 1.0) * (1.0 - flake.y);
+		if (detail > 0.02) {
+			float th = atan(r.y, r.x);
+			float p1 = flake.x * 6.2831853;
+			float p2 = fract(flake.x * 17.3) * 6.2831853;
+			float lobes = 0.09 * sin(3.0 * th + p1) + 0.06 * cos(5.0 * th - p2) + 0.04 * cos(6.0 * th + p1 * 1.5);
+			d -= lobes * detail * smoothstep(0.15, 0.75, d);
+		}
+		float edge_in = mix(0.24, 0.0, flake.y);
+		float edge_out = mix(0.95, 0.78, detail);
+		float core = 1.0 - smoothstep(edge_in, edge_out, d);
+		float wisp = (1.0 - smoothstep(0.0, 0.98, d)) * 0.35;
+		a = mix(core, max(core, wisp), 0.5 * (1.0 - flake.y));
+		// Per-flake brightness variation and subtle forward-scatter glint while tumbling.
+		float glint = pow(max(0.0, sin(tumble)), 8.0) * 0.22 * (1.0 - flake.y);
+		col *= (0.86 + 0.24 * fract(flake.x * 13.7)) + glint;
 #ifdef SCREEN_CONTRAST
 		// Flakes scatter the light they get, so against a sky brighter
 		// than that they read grey, against dark walls white.
@@ -177,6 +209,8 @@ uniform float columns = 200.0;
 uniform float cells_per_m = 4.0;
 uniform float height_m = 70.0;
 uniform float fall_mps = 8.0;
+uniform float slant = 0.25;
+uniform vec2 wind_xz = vec2(0.86, 0.51);
 uniform float seed = 0.0;
 
 // Height along the cylinder, 0 at its top rim to 1 at the bottom:
@@ -189,6 +223,14 @@ void vertex() {
 
 float v_hash(float x) { return fract(sin(x * 91.17 + seed) * 43758.5453); }
 
+// Trig-free 2D->3D hash: avoids sin() precision collapse and diagonal lattice
+// banding at large column/row indices on 32-bit GPU floats.
+vec3 v_hash3(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yxz + 33.33);
+	return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
+
 float rain_layer(vec2 uv, float t) {
 	float x = uv.x * columns;
 	float id = floor(x);
@@ -200,21 +242,55 @@ float rain_layer(vec2 uv, float t) {
 	return body * smoothstep(0.35, 1.0, across) * step(h, 0.8);
 }
 
-float snow_layer(vec2 uv, float t) {
-	float cols = max(round(columns * 0.25), 1.0);
-	float gx = uv.x * cols;
+float snow_pass(vec2 uv, float t, float scale, float speed_mul, float density, float size_mul, float layer_seed) {
+	float cols = max(round(columns * 0.25 * scale), 1.0);
+	float cpm = cells_per_m * scale;
+	float ang = uv.x * 6.2831853;
+	float wind_tan = wind_xz.x * cos(ang) - wind_xz.y * sin(ang);
+	float ym = (uv.y - 0.5) * height_m;
+	// Seamless 3D-consistent wind shear plus gentle gust sway.
+	float sway = sin(uv.y * 11.0 + t * (0.45 + 0.15 * layer_seed) + ang * 2.0 + layer_seed * 4.1) * 0.18
+		+ cos(uv.y * 23.0 - t * 0.72 - ang * 3.0 + layer_seed * 2.3) * 0.09;
+	float gx = uv.x * cols - ym * cpm * slant * wind_tan + sway;
 	float col_id = mod(floor(gx), cols);
-	float hc = v_hash(col_id * 19.31 + 0.7);
-	float hc2 = v_hash(col_id * 53.7 + 4.3);
-	float gy = (uv.y * height_m - t * fall_mps * (0.78 + 0.44 * hc)) * cells_per_m + hc2 * 37.0;
+	vec3 hc = v_hash3(vec2(col_id + layer_seed * 71.0, seed * 13.7 + layer_seed * 19.3));
+	float gy = (uv.y * height_m - t * fall_mps * speed_mul) * cpm + hc.x * 37.0;
+	// Compute screen-space derivative in uniform control flow before per-cell branching.
+	float fw = min(length(fwidth(vec2(gx, gy))) * 0.65, 0.25);
 	float row_id = floor(gy);
-	float h = v_hash(col_id * 127.1 + row_id * 311.7);
-	float hx = v_hash(col_id * 269.5 + row_id * 183.3 + 11.0);
-	float hy = v_hash(col_id * 419.2 + row_id * 97.1 + 23.0);
-	vec2 jitter = vec2((hx - 0.5) * 0.44 + sin(t * (0.55 + 0.4 * hx) + h * 40.0) * 0.16, (hy - 0.5) * 0.78);
-	vec2 c = vec2(fract(gx), fract(gy)) - 0.5 - jitter;
-	float r = 0.085 + 0.045 * hx;
-	return (1.0 - smoothstep(r * 0.25, r, length(c))) * step(h, 0.35);
+	vec3 h = v_hash3(vec2(col_id + layer_seed * 113.0, row_id + seed * 31.7));
+	if (h.x > density) {
+		return 0.0;
+	}
+	vec3 h2 = v_hash3(vec2(col_id * 1.37 + 19.1, row_id * 1.73 + layer_seed * 53.7 + seed * 17.3));
+	// Skewed size distribution: mostly fine specks, occasional soft clumps.
+	float k = h.y * h.y;
+	float r = (0.045 + 0.075 * k) * size_mul;
+	float aa = max(fw, r * 0.35);
+	// Keep jitter + r + AA skirt inside the cell so flakes never clip on borders.
+	float max_j = max(0.47 - r - aa * 0.6, 0.02);
+	vec2 j = vec2(
+		(h2.x - 0.5) * 1.5 * max_j + sin(t * (0.6 + 0.7 * h.z) + h2.z * 6.2831853) * 0.25 * max_j,
+		(h2.y - 0.5) * 1.9 * max_j
+	);
+	vec2 c = vec2(fract(gx), fract(gy)) - 0.5 - j;
+	float fang = t * (0.6 + 1.4 * h.z) + h2.z * 6.2831853;
+	float ca = cos(fang);
+	float sa = sin(fang);
+	vec2 rc = mat2(vec2(ca, sa), vec2(-sa, ca)) * c;
+	rc.x /= 0.72 + 0.28 * h2.z;
+	float d = length(rc);
+	float a = 1.0 - smoothstep(max(r - aa, 0.0), r + aa * 0.6, d);
+	float energy = min(1.0, r / max(aa, 1e-4));
+	return a * energy * (0.65 + 0.35 * h.z);
+}
+
+float snow_layer(vec2 uv, float t) {
+	// Three non-commensurate parallax sheets eliminate any grid or column pattern.
+	float a = snow_pass(uv, t, 1.00, 1.08, 0.22, 1.05, 1.0);
+	a = max(a, snow_pass(uv, t, 1.47, 0.88, 0.26, 0.92, 2.0) * 0.82);
+	a = max(a, snow_pass(uv, t, 2.13, 0.71, 0.30, 0.78, 3.0) * 0.62);
+	return a;
 }
 
 void fragment() {
@@ -462,13 +538,16 @@ static func apply(p: GPUParticles3D, look: Dictionary) -> void:
 	qm.set_shader_parameter("quad_m", pp["size"])
 	qm.set_shader_parameter("opacity", float(pp["alpha"]))
 	qm.set_shader_parameter("fall_dir", fall)
-	qm.set_shader_parameter("wind_xz", Vector2(WIND.x, WIND.y).normalized())
+	var wind_xz := Vector2(WIND.x, WIND.y).normalized()
+	qm.set_shader_parameter("wind_xz", wind_xz)
 	qm.set_shader_parameter("reach_m", box.x)
 	for mi in _veil_nodes(p):
 		var m := mi.material_override as ShaderMaterial
 		m.set_shader_parameter("snow", snow)
 		m.set_shader_parameter("fall_mps", speed)
 		m.set_shader_parameter("opacity", float(pp["veil"]))
+		m.set_shader_parameter("slant", slant)
+		m.set_shader_parameter("wind_xz", wind_xz)
 	p.restart()
 
 ## Takes the level of the sky's light. `sky` is sRGB (AtmosphereRig).
