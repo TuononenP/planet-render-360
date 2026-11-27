@@ -25,6 +25,8 @@ protected:
 	static void _bind_methods();
 public:
 	static Array partition(const Rect2 &box, const Array &segments);
+	static std::vector<std::vector<Vector2>> partition_raw(const Rect2 &box,
+			const std::vector<std::pair<Vector2, Vector2>> &segments);
 };
 
 class ShoreDomainIndex;

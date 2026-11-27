@@ -194,7 +194,7 @@ static func _build_landmark_candidate(c: Dictionary, data: LocationData, ground:
 		var hero_y := _hero_y(data, ground, cx, cz, entry, half)
 		var cacheable := not bool(entry.get("deck_ends", false)) \
 			and c_type not in ["turku_kauppatori", "fori_ferry"] \
-			and str(entry.get("kind", "")) != "Airport" \
+			and (str(entry.get("kind", "")) != "Airport" or dist_m > LandmarkImpostor.STRIP_REAL_M) \
 			and c_type not in LandmarkTerrain.RELIEFS
 		if cacheable:
 			var fast_imp := LandmarkImpostor.build_cached_stripped(c_type, dist_m)

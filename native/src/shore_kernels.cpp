@@ -40,13 +40,17 @@ bool clip(Vector2 a, Vector2 b, const Rect2 &box, Edge &out) {
 }
 } // namespace
 
-Array ShoreKernels::partition(const Rect2 &box, const Array &segments) {
+std::vector<std::vector<Vector2>> ShoreKernels::partition_raw(const Rect2 &box,
+		const std::vector<std::pair<Vector2, Vector2>> &segments) {
 	std::vector<Edge> edges;
-	std::vector<double> xs = {box.position.x, box.get_end().x};
-	for (int64_t i = 0; i < segments.size(); ++i) {
-		Array segment = segments[i];
+	edges.reserve(segments.size());
+	std::vector<double> xs;
+	xs.reserve(segments.size() * 2 + 16);
+	xs.push_back(box.position.x);
+	xs.push_back(box.get_end().x);
+	for (const auto &seg : segments) {
 		Edge e;
-		if (clip(segment[0], segment[1], box, e)) {
+		if (clip(seg.first, seg.second, box, e)) {
 			edges.push_back(e);
 			xs.push_back(e.a.x); xs.push_back(e.b.x);
 		}
@@ -59,33 +63,56 @@ Array ShoreKernels::partition(const Rect2 &box, const Array &segments) {
 	}
 	std::sort(xs.begin(), xs.end());
 	std::vector<double> unique;
+	unique.reserve(xs.size());
 	for (double x : xs) {
 		x = std::clamp(x, (double)box.position.x, (double)box.get_end().x);
 		if (unique.empty() || x - unique.back() > eps) unique.push_back(x);
 	}
-	Array out;
+	std::vector<std::vector<Vector2>> out;
+	std::vector<Edge> active;
+	active.reserve(edges.size() + 2);
 	for (size_t i = 0; i + 1 < unique.size(); ++i) {
 		const double left = unique[i], right = unique[i + 1], mid = (left + right) * 0.5;
-		std::vector<Edge> active = {{box.position, Vector2(box.get_end().x, box.position.y)},
-			{Vector2(box.position.x, box.get_end().y), box.get_end()}};
+		active.clear();
+		active.push_back({box.position, Vector2(box.get_end().x, box.position.y)});
+		active.push_back({Vector2(box.position.x, box.get_end().y), box.get_end()});
 		for (const Edge &e : edges) {
 			if (mid > std::min(e.a.x, e.b.x) && mid < std::max(e.a.x, e.b.x)) active.push_back(e);
 		}
 		std::sort(active.begin(), active.end(), [mid](const Edge &a, const Edge &b) { return line_y(a, mid) < line_y(b, mid); });
 		for (size_t j = 0; j + 1 < active.size(); ++j) {
 			if (line_y(active[j + 1], mid) - line_y(active[j], mid) < eps) continue;
-			Vector2 corners[] = {Vector2(left, line_y(active[j], left)), Vector2(right, line_y(active[j], right)),
+			const Vector2 corners[4] = {Vector2(left, line_y(active[j], left)), Vector2(right, line_y(active[j], right)),
 				Vector2(right, line_y(active[j + 1], right)), Vector2(left, line_y(active[j + 1], left))};
-			PackedVector2Array ring;
+			std::vector<Vector2> ring;
+			ring.reserve(4);
 			for (const Vector2 &p : corners) {
 				const Vector2 q = snap(p);
-				if (ring.is_empty() || q.distance_squared_to(ring[ring.size() - 1]) > eps * eps) ring.push_back(q);
+				if (ring.empty() || q.distance_squared_to(ring.back()) > eps * eps) ring.push_back(q);
 			}
-			if (ring.size() > 2 && ring[0].distance_squared_to(ring[ring.size() - 1]) < eps * eps) ring.resize(ring.size() - 1);
+			if (ring.size() > 2 && ring[0].distance_squared_to(ring.back()) < eps * eps) ring.pop_back();
 			double area = 0.0;
-			for (int64_t k = 0; k < ring.size(); ++k) area += (double)ring[k].cross(ring[(k + 1) % ring.size()]);
-			if (ring.size() >= 3 && std::abs(area) > eps * 2.0) out.push_back(ring);
+			for (size_t k = 0; k < ring.size(); ++k) area += (double)ring[k].cross(ring[(k + 1) % ring.size()]);
+			if (ring.size() >= 3 && std::abs(area) > eps * 2.0) out.push_back(std::move(ring));
 		}
+	}
+	return out;
+}
+
+Array ShoreKernels::partition(const Rect2 &box, const Array &segments) {
+	std::vector<std::pair<Vector2, Vector2>> raw;
+	raw.reserve((size_t)segments.size());
+	for (int64_t i = 0; i < segments.size(); ++i) {
+		const Array segment = segments[i];
+		raw.emplace_back((Vector2)segment[0], (Vector2)segment[1]);
+	}
+	const auto rings = partition_raw(box, raw);
+	Array out;
+	for (const auto &ring : rings) {
+		PackedVector2Array packed;
+		packed.resize((int64_t)ring.size());
+		std::memcpy(packed.ptrw(), ring.data(), ring.size() * sizeof(Vector2));
+		out.push_back(packed);
 	}
 	return out;
 }

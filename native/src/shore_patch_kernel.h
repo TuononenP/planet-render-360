@@ -33,8 +33,18 @@ class ShorePatchKernel : public RefCounted {
 	int quay_at(Vector2 p) const;
 	double quay_height(Vector2 p, int quay, Heights &memo) const;
 	Dictionary build_with(const Array &pieces, Heights &memo) const;
-	Array cell(const Vector2i &key, const Dictionary &edge_cells, const Dictionary &transition_cells,
-		const Array &edges, const Array &transition_edges, Heights &memo) const;
+	struct CellResult {
+		Vector2i key;
+		int status = 0; // 0=patch, 1=diagnostic, 2=fallback edges
+		double area = 0.0, expected = 0.0;
+		std::vector<Vector3> vertices;
+		std::vector<int32_t> owners;
+		std::vector<uint8_t> hard, paving;
+		std::vector<std::pair<Vector2, Vector2>> fallback_edges;
+	};
+	CellResult cell_raw(const Vector2i &key, const std::vector<int> &raw_ids,
+		const std::vector<int> &trans_ids, const std::vector<std::pair<Vector2, Vector2>> &raw_edges,
+		const std::vector<std::pair<Vector2, Vector2>> &trans_edges, Heights &memo) const;
 protected:
 	static void _bind_methods();
 public:

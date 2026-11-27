@@ -80,9 +80,12 @@ func _run() -> void:
 	_check(RoadBuilder._sett_hex == ShoreApron.STOCKHOLM_SETT.to_html(false) and RoadBuilder._paving_hex == ShoreApron.STOCKHOLM_PAVING.to_html(false),
 		"Stockholm's paving and sett finishes should be grey granite")
 	RoadBuilder._roads(Node3D.new(), paris, GroundTruth.new(paris))
-	_check(RoadBuilder._sett_hex == RoadBuilder.FINISH_HEX["sett"] and RoadBuilder._paving_hex == RoadBuilder.FINISH_HEX["paving"],
-		"Paris keeps the shared paving and sett finishes")
+	_check(RoadBuilder._sett_hex == ArchitectureParis.SETT_HEX and RoadBuilder._paving_hex == ArchitectureParis.PAVING_HEX,
+		"Paris uses Parisian sett and paving finishes")
 	var hamburg := _place(53.5511, 9.9937)
+	RoadBuilder._roads(Node3D.new(), hamburg, GroundTruth.new(hamburg))
+	_check(RoadBuilder._sett_hex == RoadBuilder.FINISH_HEX["sett"] and RoadBuilder._paving_hex == RoadBuilder.FINISH_HEX["paving"],
+		"Hamburg keeps the shared paving and sett finishes")
 	_check(QuayBuilder.granite_quays(sto) and QuayBuilder.granite_quays(hamburg), "Stockholm and Hamburg quays are granite ashlar")
 	_check(_ashlar_luma(sto) < _ashlar_luma(hamburg) * 0.85, "Stockholm's quay ashlar should be darker than the generic granite")
 	_check(_ashlar_luma(hamburg) > 0.4 and QuayBuilder.stone_material(hamburg) == QuayBuilder.stone_material(hamburg),

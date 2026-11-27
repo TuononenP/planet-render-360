@@ -181,30 +181,32 @@ bool clip_segment(const Vector2 &a, const Vector2 &b, const Rect2 &box, Vector2 
 	cb = snap_cm(a + d * (real_t)hi);
 	return true;
 }
-double area_of(const PackedVector2Array &ring) {
+double area_of_vec(const std::vector<Vector2> &ring) {
 	double a = 0.0;
-	for (int64_t i = 0; i < ring.size(); ++i) {
-		const Vector2 p = ring[i], q = ring[(i + 1) % ring.size()];
+	const size_t n = ring.size();
+	for (size_t i = 0; i < n; ++i) {
+		const Vector2 p = ring[i], q = ring[(i + 1) % n];
 		a += (double)p.x * (double)q.y - (double)q.x * (double)p.y;
 	}
 	return a * 0.5;
 }
 } // namespace
 
-Array ShorePatchKernel::cell(const Vector2i &key, const Dictionary &edge_cells, const Dictionary &transition_cells,
-		const Array &edges, const Array &transition_edges, Heights &memo) const {
+ShorePatchKernel::CellResult ShorePatchKernel::cell_raw(const Vector2i &key, const std::vector<int> &raw_ids,
+		const std::vector<int> &trans_ids, const std::vector<std::pair<Vector2, Vector2>> &raw_edges,
+		const std::vector<std::pair<Vector2, Vector2>> &trans_edges, Heights &memo) const {
+	CellResult res;
+	res.key = key;
 	const Vector2 corner = Vector2(1, 1) * (real_t)origin;
-	// ShorelineModel.cell_box.
 	const Vector2 a0 = snap_cm(corner + Vector2(key) * (real_t)step);
 	const Vector2 b0 = snap_cm(corner + Vector2(key + Vector2i(1, 1)) * (real_t)step);
 	const Rect2 box(a0, b0 - a0);
-	Array cut_edges;
-	const Array transitions = transition_cells.get(key, Array());
-	for (int64_t t = 0; t < transitions.size(); ++t) cut_edges.push_back(transition_edges[(int64_t)transitions[t]]);
-	const Array raw_ids = edge_cells.get(key, Array());
-	for (int64_t r = 0; r < raw_ids.size(); ++r) {
-		const Dictionary raw = edges[(int64_t)raw_ids[r]];
-		const Vector2 a = raw["a"], b = raw["b"];
+	std::vector<std::pair<Vector2, Vector2>> cut_edges;
+	cut_edges.reserve(trans_ids.size() + raw_ids.size() * 2 + 6);
+	for (int tid : trans_ids) cut_edges.push_back(trans_edges[(size_t)tid]);
+	for (int rid : raw_ids) {
+		const auto &raw = raw_edges[(size_t)rid];
+		const Vector2 a = raw.first, b = raw.second;
 		const int count = std::max(1, (int)std::ceil((double)a.distance_to(b) / 2.0));
 		Vector2 c0, c1;
 		if (!clip_segment(a, b, box, c0, c1)) continue;
@@ -213,63 +215,98 @@ Array ShorePatchKernel::cell(const Vector2i &key, const Dictionary &edge_cells, 
 		const int first = std::clamp((int)std::floor((double)(c0 - a).dot(d) / len2 * count), 0, count - 1);
 		const int last = std::clamp((int)std::ceil((double)(c1 - a).dot(d) / len2 * count), first + 1, count);
 		for (int i = first; i < last; ++i) {
-			Array piece;
-			piece.push_back(a.lerp(b, (real_t)((double)i / (double)count)));
-			piece.push_back(a.lerp(b, (real_t)((double)(i + 1) / (double)count)));
-			cut_edges.push_back(piece);
+			cut_edges.emplace_back(a.lerp(b, (real_t)((double)i / (double)count)),
+				a.lerp(b, (real_t)((double)(i + 1) / (double)count)));
 		}
 	}
 	for (int sub = 1; sub < 4; ++sub) {
 		const real_t f = (real_t)sub / (real_t)4;
 		const real_t sx = snap_cm(Vector2(Math::lerp(box.position.x, box.get_end().x, f), box.position.y)).x;
 		const real_t sz = snap_cm(Vector2(box.position.x, Math::lerp(box.position.y, box.get_end().y, f))).y;
-		Array vx; vx.push_back(Vector2(sx, box.position.y)); vx.push_back(Vector2(sx, box.get_end().y));
-		Array hz; hz.push_back(Vector2(box.position.x, sz)); hz.push_back(Vector2(box.get_end().x, sz));
-		cut_edges.push_back(vx);
-		cut_edges.push_back(hz);
+		cut_edges.emplace_back(Vector2(sx, box.position.y), Vector2(sx, box.get_end().y));
+		cut_edges.emplace_back(Vector2(box.position.x, sz), Vector2(box.get_end().x, sz));
 	}
-	const double expected = box.get_area();
-	const double tolerance = std::max(0.02, expected * 0.001);
-	const Array pieces = ShoreKernels::partition(box, cut_edges);
+	res.expected = box.get_area();
+	const double tolerance = std::max(0.02, res.expected * 0.001);
+	const auto pieces = ShoreKernels::partition_raw(box, cut_edges);
 	double coverage = 0.0;
-	for (int64_t p = 0; p < pieces.size(); ++p) coverage += std::abs(area_of(pieces[p]));
-	Array entry;
-	entry.push_back(key);
-	if (std::abs(coverage - expected) > tolerance) {
-		entry.push_back(2);
-		entry.push_back(cut_edges);
-		return entry;
+	for (const auto &ring : pieces) coverage += std::abs(area_of_vec(ring));
+	if (std::abs(coverage - res.expected) > tolerance) {
+		res.status = 2;
+		res.fallback_edges = std::move(cut_edges);
+		return res;
 	}
-	Dictionary patch = build_with(pieces, memo);
-	const double area = patch["area"];
-	patch.erase("area");
-	if (std::abs(area - expected) > tolerance || PackedVector3Array(patch["triangles"]).is_empty()) {
-		Dictionary diagnostic;
-		diagnostic["kind"] = "patch_failure";
-		diagnostic["cell"] = key;
-		diagnostic["area"] = area;
-		diagnostic["expected"] = expected;
-		entry.push_back(1);
-		entry.push_back(diagnostic);
-	} else {
-		entry.push_back(0);
-		entry.push_back(patch);
+	res.vertices.reserve(pieces.size() * 6);
+	res.owners.reserve(pieces.size() * 2);
+	res.hard.reserve(pieces.size() * 2);
+	res.paving.reserve(pieces.size() * 2);
+	const Vector2 lo(origin + 0.001, origin + 0.001), hi(origin + step * (size - 1) - 0.001, origin + step * (size - 1) - 0.001);
+	double area = 0.0;
+	for (const auto &ring : pieces) {
+		const size_t rn = ring.size();
+		Vector2 centre;
+		for (size_t i = 0; i < rn; ++i) centre += ring[i];
+		centre /= (real_t)std::max<size_t>(1, rn);
+		const int owner = domains->at(centre.clamp(lo, hi));
+		const Vector4 near = sampler->nearest_bank(centre);
+		const bool hard = owner < 0 && near.x >= 0 && banks[(int)near.x].hard;
+		const int quay = owner < 0 ? quay_at(centre) : -1;
+		const bool street_of_quay = hard && near.x >= 0 && banks[(int)near.x].quay;
+		const bool natural = (hard || quay >= 0) && evidence.is_valid() && evidence->contains_code(centre, ShoreEvidenceIndex::NATURAL);
+		for (size_t i = 1; i + 1 < rn; ++i) {
+			const double tri_area = std::abs((double)(ring[i] - ring[0]).cross(ring[i + 1] - ring[0])) * 0.5;
+			if (tri_area < 0.00001) continue;
+			area += tri_area;
+			res.owners.push_back(owner);
+			res.hard.push_back(quay >= 0 ? 2 : hard ? 1 : 0);
+			const bool pave_hard = hard && !street_of_quay && near.w <= pave_reach;
+			res.paving.push_back((quay >= 0 || pave_hard) && !natural ? 1 : 0);
+			const Vector2 tri_pts[3] = {ring[0], ring[i], ring[i + 1]};
+			for (const Vector2 &p : tri_pts) {
+				res.vertices.emplace_back(p.x, quay >= 0 ? quay_height(p, quay, memo) : vertex_height(p, owner, hard, memo), p.y);
+			}
+		}
 	}
-	return entry;
+	res.area = area;
+	res.status = (std::abs(area - res.expected) > tolerance || res.vertices.empty()) ? 1 : 0;
+	return res;
 }
 
 Array ShorePatchKernel::cells(const Array &keys, const Dictionary &edge_cells, const Dictionary &transition_cells,
 		const Array &edges, const Array &transition_edges, Object *abort) {
 	Array out;
 	if (abort != nullptr && (bool)abort->get("requested")) return out;
-	// Each cell on its own, every core; per-thread height memos, results
-	// in key order.
 	const int n = (int)keys.size();
-	std::vector<Array> entries((size_t)n);
 	std::vector<Vector2i> cell_keys((size_t)n);
-	for (int k = 0; k < n; ++k) cell_keys[k] = keys[k];
-	// A memo per worker thread for this call alone (the id is unique per
-	// call, so a thread never reads a memo of an earlier call).
+	std::vector<std::vector<int>> cell_raw_ids((size_t)n), cell_trans_ids((size_t)n);
+	for (int k = 0; k < n; ++k) {
+		cell_keys[k] = keys[k];
+		if (edge_cells.has(cell_keys[k])) {
+			const Array ids = edge_cells[cell_keys[k]];
+			auto &dst = cell_raw_ids[k];
+			dst.reserve((size_t)ids.size());
+			for (int64_t i = 0; i < ids.size(); ++i) dst.push_back((int)ids[i]);
+		}
+		if (transition_cells.has(cell_keys[k])) {
+			const Array ids = transition_cells[cell_keys[k]];
+			auto &dst = cell_trans_ids[k];
+			dst.reserve((size_t)ids.size());
+			for (int64_t i = 0; i < ids.size(); ++i) dst.push_back((int)ids[i]);
+		}
+	}
+	std::vector<std::pair<Vector2, Vector2>> raw_edges;
+	raw_edges.reserve((size_t)edges.size());
+	for (int64_t i = 0; i < edges.size(); ++i) {
+		const Dictionary raw = edges[i];
+		raw_edges.emplace_back((Vector2)raw["a"], (Vector2)raw["b"]);
+	}
+	std::vector<std::pair<Vector2, Vector2>> trans_edges;
+	trans_edges.reserve((size_t)transition_edges.size());
+	for (int64_t i = 0; i < transition_edges.size(); ++i) {
+		const Array te = transition_edges[i];
+		trans_edges.emplace_back((Vector2)te[0], (Vector2)te[1]);
+	}
+	std::vector<CellResult> results((size_t)n);
 	static std::atomic<uint64_t> calls{ 0 };
 	const uint64_t call = ++calls;
 	std::mutex memo_lock;
@@ -283,10 +320,48 @@ Array ShorePatchKernel::cells(const Array &keys, const Dictionary &edge_cells, c
 			memo = memos.back().get();
 			memo_call = call;
 		}
-		entries[k] = cell(cell_keys[k], edge_cells, transition_cells, edges, transition_edges, *memo);
+		results[k] = cell_raw(cell_keys[k], cell_raw_ids[k], cell_trans_ids[k], raw_edges, trans_edges, *memo);
 	});
 	if (abort != nullptr && (bool)abort->get("requested")) return out;
-	for (int k = 0; k < n; ++k) out.push_back(entries[k]);
+	for (int k = 0; k < n; ++k) {
+		const CellResult &r = results[k];
+		Array entry;
+		entry.push_back(r.key);
+		if (r.status == 0) {
+			PackedVector3Array v; v.resize((int64_t)r.vertices.size());
+			if (!r.vertices.empty()) std::memcpy(v.ptrw(), r.vertices.data(), r.vertices.size() * sizeof(Vector3));
+			PackedInt32Array o; o.resize((int64_t)r.owners.size());
+			if (!r.owners.empty()) std::memcpy(o.ptrw(), r.owners.data(), r.owners.size() * sizeof(int32_t));
+			PackedByteArray h, p; h.resize((int64_t)r.hard.size()); p.resize((int64_t)r.paving.size());
+			if (!r.hard.empty()) {
+				std::memcpy(h.ptrw(), r.hard.data(), r.hard.size());
+				std::memcpy(p.ptrw(), r.paving.data(), r.paving.size());
+			}
+			Dictionary patch;
+			patch["triangles"] = v; patch["owners"] = o; patch["hard"] = h; patch["paving"] = p;
+			entry.push_back(0);
+			entry.push_back(patch);
+		} else if (r.status == 1) {
+			Dictionary diagnostic;
+			diagnostic["kind"] = "patch_failure";
+			diagnostic["cell"] = r.key;
+			diagnostic["area"] = r.area;
+			diagnostic["expected"] = r.expected;
+			entry.push_back(1);
+			entry.push_back(diagnostic);
+		} else {
+			Array cut_edges;
+			for (const auto &seg : r.fallback_edges) {
+				Array piece;
+				piece.push_back(seg.first);
+				piece.push_back(seg.second);
+				cut_edges.push_back(piece);
+			}
+			entry.push_back(2);
+			entry.push_back(cut_edges);
+		}
+		out.push_back(entry);
+	}
 	return out;
 }
 
