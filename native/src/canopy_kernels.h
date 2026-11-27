@@ -42,6 +42,18 @@ public:
 			const Dictionary &far_params, const Array &dem_rings, bool far_ok,
 			const PackedFloat64Array &bands, const PackedFloat64Array &mix_weights,
 			bool winter, const Ref<FastNoiseLite> &stand);
+
+	// TreeLod.state: packs per-tree sector + 16-float MultiMesh rows (3x4 transform + RGBA).
+	static Dictionary tree_state(const PackedVector3Array &pos, const PackedInt32Array &spi,
+			const PackedVector2Array &scale, const PackedFloat32Array &h_var,
+			const PackedByteArray &evergreen, double m2u, int season, int sectors);
+
+	// TreeLod.assign: distance-sorts trees around eye, assigns LODs under budget/cap,
+	// and packs MultiMesh buffers + origins per "sp|lod|sector" group.
+	static Dictionary tree_assign(const PackedVector3Array &pos, const PackedInt32Array &spi,
+			const PackedByteArray &sector, const PackedFloat32Array &rows,
+			const PackedStringArray &names, const Vector2 &eye, double full_u, double mid_u,
+			int64_t budget, int64_t cap, int sectors);
 };
 
 } // namespace godot

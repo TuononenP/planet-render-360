@@ -15,6 +15,9 @@ func _init() -> void:
 	_test_far_city_remap()
 	_test_landmark_impostor_cached_stripped()
 	_test_vehicle_plans_split()
+	_test_helsinki_dem_guard()
+	_test_bilinear_resample_parity()
+	_test_tree_lod_native_parity()
 	if _fails.is_empty():
 		print("BUILD AHEAD SPEED TEST OK")
 		quit(0)
@@ -161,3 +164,81 @@ func _test_vehicle_plans_split() -> void:
 	VehicleMover.store_plans(data, ground, plans)
 	_check(data.has_meta(VehicleMover.PLANS_META) and data.get_meta(VehicleMover.PLANS_GROUND) == ground,
 		"store_plans should record PLANS_META and PLANS_GROUND on LocationData")
+
+func _test_helsinki_dem_guard() -> void:
+	var data := LocationData.new()
+	data.grid_size = 8
+	data.heights = PackedFloat32Array()
+	data.heights.resize(64)
+	data.heights.fill(10.0)
+	data.dem_source = {"source_zoom": 14, "metres_per_px": 5.0, "ground_model": "mml"}
+	data.ground_model = {"size": Vector2i(4, 4), "values": PackedFloat32Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+		"origin": Vector2(0, 100), "cell": Vector2(10, 10)}
+	_check(not HelsinkiDem.apply(data), "HelsinkiDem.apply must skip non-Helsinki ground_model ids (e.g. mml)")
+
+func _test_bilinear_resample_parity() -> void:
+	if not ClassDB.class_exists("GridFilters") or not ClassDB.class_has_method("GridFilters", "bilinear_resample"):
+		print("GridFilters.bilinear_resample not loaded; skipping parity check")
+		return
+	var src := PackedFloat32Array()
+	src.resize(16)
+	for j in 4:
+		for i in 4:
+			src[j * 4 + i] = float(i * 3 + j * 7)
+	var fx := PackedFloat32Array([0.0, 0.5, 1.25, 2.75, 3.0])
+	var fy := PackedFloat32Array([0.0, 0.75, 1.5, 2.5, 3.0])
+	var out: PackedFloat32Array = ClassDB.class_call_static("GridFilters", "bilinear_resample", src, 4, 4, fx, fy)
+	_check(out.size() == 25, "bilinear_resample output size should be fx.size()*fy.size()")
+	for z in 5:
+		var y0 := mini(int(fy[z]), 2)
+		var ty := fy[z] - float(y0)
+		for x in 5:
+			var x0 := mini(int(fx[x]), 2)
+			var tx := fx[x] - float(x0)
+			var a := lerpf(src[y0 * 4 + x0], src[y0 * 4 + x0 + 1], tx)
+			var b := lerpf(src[(y0 + 1) * 4 + x0], src[(y0 + 1) * 4 + x0 + 1], tx)
+			var expect := lerpf(a, b, ty)
+			if absf(out[z * 5 + x] - expect) > 1e-4:
+				_fails.append("bilinear_resample mismatch at (%d,%d): got %.4f expect %.4f" % [x, z, out[z * 5 + x], expect])
+				return
+
+func _test_tree_lod_native_parity() -> void:
+	if not ClassDB.class_exists("CanopyKernels") or not ClassDB.class_has_method("CanopyKernels", "tree_state"):
+		print("CanopyKernels.tree_state not loaded; skipping parity check")
+		return
+	var plan := {"pos": [], "sp": [], "scale": [], "real": []}
+	var sps := ["oak", "birch", "spruce"]
+	for i in 60:
+		var ang := float(i) * 0.43
+		var r := 20.0 + float(i) * 12.0
+		(plan["pos"] as Array).append(Vector3(cos(ang) * r, float(i % 7), sin(ang) * r))
+		(plan["sp"] as Array).append(sps[i % sps.size()])
+		(plan["scale"] as Array).append(Vector2(0.8 + float(i % 5) * 0.1, 1.0))
+		(plan["real"] as Array).append(0)
+	var ctx := {"m2u": 1.0, "season": LocationData.Season.AUTUMN, "full_r": 120.0,
+		"mid_r": 300.0, "budget": 30, "snow": 0.0, "sway": 0.0}
+	var was := TreeLod._native
+	TreeLod._native = false
+	var s_script := TreeLod.state(plan, ctx)
+	var a_script := TreeLod.assign(s_script, Vector2(10.0, -5.0))
+	TreeLod._native = true
+	var s_native := TreeLod.state(plan, ctx)
+	var a_native := TreeLod.assign(s_native, Vector2(10.0, -5.0))
+	TreeLod._native = was
+	_check(s_script["sector"] == s_native["sector"], "TreeLod native sector parity")
+	var r1: PackedFloat32Array = s_script["rows"]
+	var r2: PackedFloat32Array = s_native["rows"]
+	_check(r1.size() == r2.size(), "TreeLod native rows size parity")
+	for k in mini(r1.size(), r2.size()):
+		if absf(r1[k] - r2[k]) > 1e-4:
+			_fails.append("TreeLod native row[%d] mismatch: %.5f vs %.5f" % [k, r1[k], r2[k]])
+			return
+	_check(a_script["lod"] == a_native["lod"] and a_script["dropped"] == a_native["dropped"],
+		"TreeLod native assign lod/dropped parity")
+	var g1: Dictionary = a_script["groups"]
+	var g2: Dictionary = a_native["groups"]
+	_check(g1.size() == g2.size(), "TreeLod native assign group count parity")
+	for key in g1:
+		if not g2.has(key) or int(g1[key][2]) != int(g2[key][2]):
+			_fails.append("TreeLod native assign group %s mismatch" % str(key))
+			return

@@ -217,10 +217,11 @@ static func _site_ok(x: float, z: float, ground: GroundTruth, mask: VegetationMa
 	return true
 
 static func _add(plan: Dictionary, x: float, z: float, ground: GroundTruth, sp: String,
-		size: float, spread: float, real: bool) -> void:
+		size: float, spread: float, real: bool, y: float = NAN) -> void:
 	# Plan columns are plain Arrays (Packed arrays in a Dictionary are
 	# copied on read, so appends would be lost).
-	(plan["pos"] as Array).append(Vector3(x, ground.height_at_world(x, z), z))
+	var hy := y if not is_nan(y) else ground.height_at_world(x, z)
+	(plan["pos"] as Array).append(Vector3(x, hy, z))
 	(plan["sp"] as Array).append(TreeSpecies.stockholm_species(sp) if bool(plan.get("grey_bark", false)) else sp)
 	(plan["scale"] as Array).append(Vector2(size, spread))
 	(plan["real"] as Array).append(1 if real else 0)
@@ -229,10 +230,11 @@ static func _add(plan: Dictionary, x: float, z: float, ground: GroundTruth, sp: 
 ## noise) so forests form stands rather than salt-and-pepper; near the
 ## treeline conifers take over and shrink.
 static func _species_at(x: float, z: float, setting: String, ground: GroundTruth,
-		ctx: Dictionary, leaf_type: String = "", denotation: String = "") -> Array:
+		ctx: Dictionary, leaf_type: String = "", denotation: String = "", y: float = NAN) -> Array:
 	var noise: FastNoiseLite = ctx["noise"]
 	var u := clampf(0.5 + noise.get_noise_2d(x, z) * 0.9 + (_hash(x, z, 3.1) - 0.5) * 0.45, 0.0, 0.999)
-	var mix := TreeSpecies.mix_for_leaf(str(ctx["biome"]), setting, leaf_type)
+	var biome := str(ctx["biome"])
+	var mix := TreeSpecies.mix_for_leaf(biome, setting, leaf_type)
 	if str(ctx.get("city", "")) == "bangkok":
 		var o: Vector2 = ctx["origin"]
 		var ll := WorldScale.latlon_from_xz(x, z, o.x, o.y)
@@ -241,13 +243,14 @@ static func _species_at(x: float, z: float, setting: String, ground: GroundTruth
 		var zone_mix := str(zone_rule(x, z, ctx).get("tree_mix", ""))
 		if zone_mix != "":
 			mix = TreeSpecies.mix_for_leaf(zone_mix, setting, leaf_type)
-	if str(ctx["biome"]) == "boreal" and ground.land_class_at(x, z) == "rock" and leaf_type != "broadleaved":
+	if biome == "boreal" and ground.land_class_at(x, z) == "rock" and leaf_type != "broadleaved":
 		mix = [["scots_pine", 0.8], ["birch", 0.2]]
 	var sp := TreeSpecies.pick(mix, u)
 	var size := 1.0
-	var asl := ground.asl_y(ground.height_at_world(x, z))
+	var hy := y if not is_nan(y) else ground.height_at_world(x, z)
+	var asl := ground.asl_y(hy)
 	var tl: float = ctx["treeline"]
-	if asl > tl - 350.0 and str(ctx["biome"]) in ["alpine", "boreal", "temperate", "dry_coast"]:
+	if asl > tl - 350.0 and biome in ["alpine", "boreal", "temperate", "dry_coast"]:
 		sp = "spruce" if _hash(x, z, 5.5) < 0.75 else "scots_pine"
 		size = clampf((tl - asl) / 350.0, 0.35, 1.0)
 	return [sp, size]
@@ -398,15 +401,16 @@ static func _fill_band(plan: Dictionary, ground: GroundTruth, mask: VegetationMa
 					continue
 			if ground.slope_at(x, z) > 1.25:
 				continue
+			var hy := ground.height_at_world(x, z)
+			if ground.asl_y(hy) > float(ctx["treeline"]):
+				continue
 			var pick := _species_at(x, z, setting if setting != "orchard" else "rural", ground, ctx,
-				str(g.get("leaf_type", "")))
+				str(g.get("leaf_type", "")), "", hy)
 			var sp: String = pick[0]
 			if setting == "orchard":
 				sp = "olive" if str(ctx["biome"]) in ["mediterranean", "arid"] else "oak"
-			if ground.asl_y(ground.height_at_world(x, z)) > float(ctx["treeline"]):
-				continue
 			_add(plan, x, z, ground, sp, size * float(pick[1]) * pow(spread, 0.35),
-				pow(spread, 0.65), false)
+				pow(spread, 0.65), false, hy)
 		return
 	for gz in range(-steps, steps + 1):
 		if abort != null and abort.requested:

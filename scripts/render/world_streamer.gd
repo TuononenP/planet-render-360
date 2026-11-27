@@ -873,9 +873,10 @@ func _start_generation(v: View360, pos: Vector2, look: Vector2, here := false) -
 		_pipeline.cancel()
 		_pipeline.queue_free()
 	var fallback_far := {}
-	if v._data != null and (not v._data.far_landuse.is_empty() or not v._data.far_towers.is_empty()):
+	if v._data != null and (v._data.far_city_loaded or not v._data.far_landuse.is_empty() or not v._data.far_towers.is_empty()):
 		fallback_far = {
 			"landuse": v._data.far_landuse, "towers": v._data.far_towers,
+			"loaded": v._data.far_city_loaded,
 			"offset": remap_xz(Vector2.ZERO, v._data.latitude, v._data.longitude, ll.x, ll.y),
 		}
 	var adopted := _scout.take_warm(ll, fallback_far)

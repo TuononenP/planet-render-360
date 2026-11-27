@@ -468,7 +468,8 @@ func _fabric(districts_only: bool = false) -> void:
 					if _near_landmark(lc.x, lc.y):
 						continue
 					if kind == "house":
-						for hi in 2:
+						var n_houses := 1 if s < 0.38 else 2
+						for hi in n_houses:
 							var o := Vector2((_at(lc.x, lc.y, 5.0 + hi) - 0.5) * lot * HOUSE_SPREAD,
 								(float(hi) - 0.5) * lot * 0.45)
 							_mass(lc + o.rotated(yaw), Vector2(lerpf(9.0, 14.0, _at(lc.x, lc.y, 7.0 + hi)),

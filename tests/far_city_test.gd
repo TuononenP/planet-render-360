@@ -254,6 +254,44 @@ func _settlement_checks(failures: Array[String]) -> void:
 	var empty := LocationData.new()
 	if not SettlementMap.build(empty).is_empty():
 		failures.append("no drape + no landuse should give an empty map")
+	# Countryside (mostly forest + patchy green fields/clearings) with
+	# far_city_loaded = true and empty far_landuse must NOT invent buildings.
+	var rural := _data()
+	rural.far_city_loaded = true
+	var rdrape: Dictionary = rural.far_drapes[0]
+	var rimg: Image = (rdrape["image"] as Image).duplicate()
+	var rw := rimg.get_width()
+	var rh := rimg.get_height()
+	for ry in rh:
+		for rx in rw:
+			if rx < rw / 3:
+				# Patchy sunlit meadow / clearcut (less green than deep forest, still rural)
+				var jitter := 0.08 * _px_hash(rx, ry)
+				rimg.set_pixel(rx, ry, Color(0.28 + jitter, 0.38 + jitter, 0.22 + jitter))
+			else:
+				# Deep boreal forest
+				var jitter := 0.03 * _px_hash(rx, ry)
+				rimg.set_pixel(rx, ry, Color(0.11 + jitter, 0.23 + jitter, 0.10 + jitter))
+	rural.far_drapes = [{"zoom": ZOOM, "origin_px": rdrape["origin_px"],
+		"size_px": rdrape["size_px"], "texture": null, "image": rimg, "reach_m": 9500.0}]
+	var rm := SettlementMap.build(rural)
+	var rural_built := 0
+	for k in rm.score.size():
+		if rm.blocked[k] == 0 and rm.score[k] >= FarCityBuilder.MIN_SCORE:
+			rural_built += 1
+	if rural_built > 0:
+		failures.append("countryside forest+meadow with far_city_loaded and empty far_landuse should have 0 built cells, got %d" % rural_built)
+	# Sparse rural landuse=residential over quiet flat drape must stay below
+	# the 0.42 apartment threshold (low houses only, never apartment blocks).
+	rural.far_landuse = [{"class": "residential", "points": PackedVector2Array([
+		Vector2(-3500, -500), Vector2(-2500, -500), Vector2(-2500, 500), Vector2(-3500, 500)]), "holes": []}]
+	for ry in rh:
+		for rx in rw:
+			rimg.set_pixel(rx, ry, Color(0.42, 0.43, 0.39))  # quiet grey-green rural yard
+	var rm_vil := SettlementMap.build(rural)
+	var vil_s := rm_vil.score_at(-3000.0, 0.0)
+	if vil_s < FarCityBuilder.MIN_SCORE or vil_s >= 0.42:
+		failures.append("rural residential landuse should score in house range [%.2f, 0.42), got %.2f" % [FarCityBuilder.MIN_SCORE, vil_s])
 
 func _far_city_checks(failures: Array[String]) -> void:
 	var data := _data()

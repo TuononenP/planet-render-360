@@ -84,7 +84,7 @@ static func _build_native(root: Node3D, data: LocationData, ground: GroundTruth,
 	if cells.is_empty():
 		return 0
 	var dark := maxf(scene_luminance(data, bytes, smap, REACH_M[preset]) * DARK_SHARE,
-		_quantile(data, bytes, cells, VEG_SHARE))
+		_quantile(data, bytes, cells, VEG_SHARE, smap))
 	var hits := _probes_native(data, bytes, cells, dark, budget)
 	var xs: PackedFloat64Array = hits["x"]
 	if xs.is_empty():
@@ -146,7 +146,7 @@ static func plan(data: LocationData, ground: GroundTruth, smap: SettlementMap) -
 	if cells.is_empty():
 		return out
 	var dark := maxf(scene_luminance(data, bytes, smap, REACH_M[preset]) * DARK_SHARE,
-		_quantile(data, bytes, cells, VEG_SHARE))
+		_quantile(data, bytes, cells, VEG_SHARE, smap))
 	var far_ok := data.far_grid_size >= 2 and data.far_heights.size() == data.far_grid_size * data.far_grid_size
 	var surf := FarTerrainBuilder._surface(data) if far_ok else {}
 	var winter := data.season == LocationData.Season.WINTER
@@ -255,10 +255,19 @@ static func step_at(d: float) -> float:
 	return step
 
 ## The `share` quantile of the vegetation cells' mean luminance.
-static func _quantile(data: LocationData, bytes: Array, cells: Array, share: float) -> float:
+static func _quantile(data: LocationData, bytes: Array, cells: Array, share: float,
+		smap: SettlementMap = null) -> float:
 	var lums: Array = []
+	var has_cached := smap != null and smap.cell_present.size() == smap.n * smap.n
 	for k in range(0, cells.size(), maxi(1, cells.size() / 400)):
 		var c: Vector2 = cells[k][0]
+		if has_cached:
+			var ci := smap.cell_of(c.x, c.y)
+			if ci.x >= 0:
+				var idx := smap.index(ci.x, ci.y)
+				if smap.cell_present[idx] != 0:
+					lums.append(float(smap.cell_l[idx]))
+			continue
 		var probe := SettlementMap.probe(data, bytes, c.x, c.y, SettlementMap.CELL_M)
 		if not probe.is_empty():
 			lums.append(float(probe["l"]))
@@ -274,6 +283,7 @@ static func _vegetation_cells(data: LocationData, bytes: Array, smap: Settlement
 	var r_in := FarCityBuilder.R_IN
 	var m2u := WorldScale.metres_to_units()
 	var has_wmask := not data.far_water_mask.is_empty()
+	var has_cached := smap.cell_present.size() == smap.n * smap.n
 	for j in smap.n:
 		for i in smap.n:
 			var k := smap.index(i, j)
@@ -287,9 +297,13 @@ static func _vegetation_cells(data: LocationData, bytes: Array, smap: Settlement
 			if has_wmask and FarWaterMask.sample(data, c.x * m2u, c.y * m2u) > FarWaterMask.LAND:
 				continue
 			if blocked == 0:
-				var probe := SettlementMap.probe(data, bytes, c.x, c.y, SettlementMap.CELL_M)
-				if probe.is_empty() or float(probe["g"]) < CELL_GREEN or float(probe["br"]) > 0.03:
-					continue
+				if has_cached:
+					if smap.cell_present[k] == 0 or smap.cell_g[k] < CELL_GREEN or smap.cell_br[k] > 0.03:
+						continue
+				else:
+					var probe := SettlementMap.probe(data, bytes, c.x, c.y, SettlementMap.CELL_M)
+					if probe.is_empty() or float(probe["g"]) < CELL_GREEN or float(probe["br"]) > 0.03:
+						continue
 			out.append([c, d])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) < float(b[1]))
 	return out
@@ -298,10 +312,16 @@ static func _vegetation_cells(data: LocationData, bytes: Array, smap: Settlement
 ## scene's typical tone, which canopy is darker than and lawn lighter.
 static func scene_luminance(data: LocationData, bytes: Array, smap: SettlementMap, reach: float) -> float:
 	var lums: Array = []
+	var has_cached := smap.cell_present.size() == smap.n * smap.n
 	for j in range(0, smap.n, 3):
 		for i in range(0, smap.n, 3):
 			var c := smap.centre(i, j)
 			if c.length() > reach:
+				continue
+			if has_cached:
+				var idx := smap.index(i, j)
+				if smap.cell_present[idx] != 0:
+					lums.append(float(smap.cell_l[idx]))
 				continue
 			var probe := SettlementMap.probe(data, bytes, c.x, c.y, SettlementMap.CELL_M)
 			if not probe.is_empty():

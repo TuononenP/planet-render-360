@@ -43,6 +43,9 @@ const ATTEMPT_TIMEOUT := 45.0
 const LANDUSE := "^(residential|commercial|industrial|retail)$"
 
 var offline_mode := false
+## True when the last fetch returned a valid payload (live, cached, or bundled),
+## even if landuse/towers are empty; false on imagery-only fallback.
+var succeeded := false
 ## {ms, bytes, cached, landuse, towers} of the last fetch.
 var timings: Dictionary = {}
 
@@ -269,6 +272,7 @@ func fetch(lat: float, lon: float) -> void:
 	_cache = cache_path(lat, lon)
 	_busy = true
 	_partial = false
+	succeeded = false
 	var snapshot := BundledOsm.entry_for(lat, lon, "far", QUERY_VERSION)
 	var disk_newer := BundledOsm.cache_is_newer(_cache, snapshot) and FileAccess.file_exists(_cache)
 	var disk_mtime := int(FileAccess.get_modified_time(_cache)) if disk_newer else -1
@@ -349,7 +353,7 @@ func _fallback(reason: String) -> void:
 			_parse_off_thread(old, true, true)
 			return
 	print("FarCityFetcher: %s; far city from imagery only" % reason)
-	_emit(0, false, parse("", _lat, _lon))
+	_emit(0, false, parse("", _lat, _lon), false)
 
 static func _fallback_paths(lat: float, lon: float) -> Array[String]:
 	return [cache_path(lat, lon), cache_path(lat, lon).replace("_q%d.json" % QUERY_VERSION,
@@ -485,7 +489,8 @@ func _on_parsed(gen: int, bytes: int, cached: bool, parsed: Dictionary) -> void:
 		return
 	_emit(bytes, cached, parsed)
 
-func _emit(bytes: int, cached: bool, parsed: Dictionary) -> void:
+func _emit(bytes: int, cached: bool, parsed: Dictionary, ok: bool = true) -> void:
+	succeeded = ok
 	timings = {"ms": Time.get_ticks_msec() - _t0, "bytes": bytes,
 		"cached": cached, "partial": _partial, "landuse": (parsed["landuse"] as Array).size(),
 		"towers": (parsed["towers"] as Array).size()}

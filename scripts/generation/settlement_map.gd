@@ -27,11 +27,17 @@ extends RefCounted
 const CELL_M := 100.0
 const RADIUS_M := 12000.0
 const SAMPLES := 5
-## OSM landuse floors under the imagery score.
-const OSM_SCORE := {"residential": 0.5, "commercial": 0.75,
+## OSM landuse floors under the imagery score. Residential sits below
+## FarCityBuilder's 0.42 apartment threshold so sparse rural villages stay
+## low houses while dense urban fabric (imagery ≥ 0.42) builds apartments.
+const OSM_SCORE := {"residential": 0.36, "commercial": 0.75,
 	"retail": 0.75, "industrial": 0.65}
 enum Cls { NONE, RESIDENTIAL, COMMERCIAL, INDUSTRIAL }
-const DRAPE_ONLY := 0.55
+const DRAPE_ONLY := 0.25
+## Ceilings/floors on drape-relative medians so forested countryside cannot
+## shift the greenness/luminance baseline into farmland and clearings.
+const MAX_G_REF := 0.055
+const MIN_L_REF := 0.25
 
 ## Older or absent native libraries keep the equivalent script sampler.
 static var _native := ClassDB.class_exists("CityKernels") \
@@ -44,6 +50,11 @@ var score := PackedFloat32Array()
 var cls := PackedByteArray()
 ## 0 open, 1 vegetation, 2 water / dark
 var blocked := PackedByteArray()
+## Per-cell drape features cached for FarCanopy (empty when no drapes).
+var cell_l := PackedFloat64Array()
+var cell_g := PackedFloat64Array()
+var cell_br := PackedFloat64Array()
+var cell_present := PackedByteArray()
 ## "drape+osm" | "drape" | "osm" | "" (no source → empty map)
 var source := ""
 ## Grid offset (m, 0..CELL_M): cell edges fall on whole CELL_M of the
@@ -59,7 +70,7 @@ static var _last_mutex := Mutex.new()
 
 static func build(data: LocationData) -> SettlementMap:
 	var key := [data.get_instance_id(), data.origin_m, data.far_drapes.hash(),
-		data.far_landuse.hash(), _native]
+		data.far_landuse.hash(), data.far_city_loaded, not data.far_water_mask.is_empty(), _native]
 	_last_mutex.lock()
 	if _last == null or _last_key != key:
 		_last = _build(data)
@@ -84,6 +95,18 @@ static func _build(data: LocationData) -> SettlementMap:
 	if has_drape:
 		m._from_drapes(data)
 	var drapes_ms := Time.get_ticks_msec() - started
+	if not data.far_water_mask.is_empty():
+		var m2u := WorldScale.metres_to_units()
+		for j in m.n:
+			for i in m.n:
+				var k := m.index(i, j)
+				if m.blocked[k] == 2:
+					continue
+				var cc := m.centre(i, j)
+				if FarWaterMask.sample(data, cc.x * m2u, cc.y * m2u) > FarWaterMask.LAND:
+					m.blocked[k] = 2
+					m.score[k] = 0.0
+					m.cls[k] = Cls.NONE
 	started = Time.get_ticks_msec()
 	var has_osm := not data.far_landuse.is_empty()
 	if has_osm:
@@ -94,6 +117,12 @@ static func _build(data: LocationData) -> SettlementMap:
 		for k in m.score.size():
 			if in_osm[k] == 0:
 				m.score[k] *= DRAPE_ONLY
+	elif data.far_city_loaded:
+		# OSM far-city query succeeded and found no built-up landuse in the
+		# 12 km ring (uninhabited countryside): suppress uncorroborated drape
+		# texture the same way as outside OSM polygons.
+		for k in m.score.size():
+			m.score[k] *= DRAPE_ONLY
 	m.source = ("drape" if has_drape else "") \
 		+ ("+osm" if has_drape and has_osm else ("osm" if has_osm else ""))
 	print("SETTLEMENT timings ms imagery=", drapes_ms, " landuse=", Time.get_ticks_msec() - started,
@@ -131,19 +160,23 @@ func is_empty() -> bool:
 
 ## Built score from cell features relative to the drape medians.
 static func built_score(l: float, g: float, std: float, l0: float, g0: float) -> float:
-	var not_green := clampf((g0 + 0.02 - g) / 0.03, 0.0, 1.0)
-	var not_dark := clampf((l - 0.75 * l0) / maxf(0.25 * l0, 0.01), 0.0, 1.0)
+	var g_ref := minf(g0, MAX_G_REF)
+	var l_ref := maxf(l0, MIN_L_REF)
+	var not_green := clampf((g_ref + 0.02 - g) / 0.03, 0.0, 1.0)
+	var not_dark := clampf((l - 0.75 * l_ref) / maxf(0.25 * l_ref, 0.01), 0.0, 1.0)
 	var busy := clampf((std - 0.06) / 0.06, 0.0, 1.0)
 	return not_green * not_dark * busy
 
 ## 1 vegetation, 2 water/dark, 0 neither (relative to the medians;
 ## br = mean b − r flags bright lake/sea blue-cyan absolutely).
 static func cover_of(l: float, g: float, l0: float, g0: float, br: float = 0.0) -> int:
+	var g_ref := minf(g0, MAX_G_REF)
+	var l_ref := maxf(l0, MIN_L_REF)
 	if br > 0.06:
 		return 2
-	if g > g0 + 0.025:
+	if g > g_ref + 0.025:
 		return 1
-	if l < 0.7 * l0 and g < g0 + 0.01:
+	if l < 0.7 * l_ref and g < g_ref + 0.01:
 		return 2
 	return 0
 
@@ -344,6 +377,10 @@ func _from_drapes(data: LocationData) -> void:
 					gs[found_di] = []
 				(ls[found_di] as Array).append(fl)
 				(gs[found_di] as Array).append(fg)
+	cell_l = l_vals
+	cell_g = g_vals
+	cell_br = br_vals
+	cell_present = has_feat
 	var l0 := {}
 	var g0 := {}
 	for di in ls:

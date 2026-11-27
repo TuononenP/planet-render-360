@@ -42,8 +42,13 @@ const STAGES: Array[String] = [
 var _cancelled := false
 var _stages_left := 0
 ## False while a run's elevation stage is still landing: the ground
-## build reads its heights, so the buildings stage waits on it.
+## build reads its near heights (not far rings/drapes), so it only waits
+## for _near_elevation_landed.
 var _elevation_landed := true
+var _near_elevation_landed := true
+var _ground_model_started := false
+var _ground_model_helsinki := false
+var _ground_model_national := ""
 ## Stage index -> its credit line, joined in stage order once all have
 ## landed (arrival order must not reorder the attribution).
 var _credits := {}
@@ -571,10 +576,33 @@ func run(lat: float, lon: float, place_name_override: String = "",
 	_farfield_drapes = []
 	_farfield.fetch(lat, lon, quality_preset > RenderSettings.Preset.FAST)
 
+	# Start bare-earth elevation model fetch now alongside Terrarium DEM so
+	# national/Helsinki DEM downloads never serialize behind Terrarium.
+	_ground_model_started = false
+	_ground_model_helsinki = false
+	_ground_model_national = ""
+	if not legacy_squash:
+		_ground_model_helsinki = HelsinkiDem.covers(lat, lon) \
+			and not HelsinkiDemFetcher.known_miss(lat, lon)
+		_ground_model_national = "" if _ground_model_helsinki else GroundModel.source_for(lat, lon)
+		if _ground_model_helsinki or not _ground_model_national.is_empty():
+			_ground_model_started = true
+			_ground_done = false
+			_ground_raster = {}
+			var relief := _ground_model_helsinki and CityDetail.for_data(data)
+			_relief_done = not relief
+			_relief_raster = {}
+			if _ground_model_helsinki:
+				_ground_fetcher.fetch(lat, lon)
+				if relief:
+					_relief_fetcher.fetch(lat, lon)
+			else:
+				_model_fetcher.fetch(_ground_model_national, lat, lon)
 	# Every layer is on its way: all rows start now, and each stage waits
 	# for its own layer alongside the others (not awaited one by one).
 	_credits.clear()
 	_elevation_landed = false
+	_near_elevation_landed = false
 	_stages_left = STAGES.size()
 	for i in STAGES.size():
 		stage_changed.emit(i, STAGES[i], "in_progress")
@@ -618,20 +646,8 @@ func run(lat: float, lon: float, place_name_override: String = "",
 	# T3.7: far drapes are the same Esri source (register row).
 	if not used_satellite and not data.far_drapes.is_empty():
 		_credits[1] = IMAGERY_CREDIT
-	var credits: Array[String] = []
-	for i in STAGES.size():
-		if _credits.has(i):
-			credits.append(str(_credits[i]))
-	credits.append_array(_city_credits)
-	if data.landcover_image != null:
-		credits.append("Land cover: © ESA WorldCover project 2021 (contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium)")
-	if HsyCover.applies(data):
-		credits.append(HsyCover.CREDIT)
-	if data.canopy_image != null and _landcover.canopy_source.begins_with("hsy"):
-		credits.append(HsyCanopy.CREDIT)
-	if data.canopy_image != null and _landcover.canopy_source != "hsy":
-		credits.append("Canopy height: © Meta and World Resources Institute (CHMv2 2026; source imagery © 2016 Vantor; accessed %s)" % LandcoverFetcher.accessed_date("canopy", data.latitude, data.longitude))
-	data.attribution = " · ".join(credits)
+	data.attribution = PipelineData.build_attribution(data, STAGES.size(), _credits,
+		_city_credits, _landcover.canopy_source)
 
 	# The prewarm must be done before the build thread reads those caches;
 	# waited frame by frame (its TerrainTextures save needs main flushes).
@@ -706,6 +722,7 @@ func _fetch_dem(data: LocationData) -> void:
 		data.dem_source = {"source_zoom": 0, "procedural": true}
 		_note("elevation")
 		_build_dem(data)
+	_near_elevation_landed = true
 	await _apply_far(data)
 
 ## Where a bare-earth elevation model covers the place it replaces the
@@ -718,22 +735,23 @@ func _fetch_ground_model(data: LocationData) -> void:
 	data.ground_detail = {}
 	if legacy_squash:
 		return
-	var helsinki := HelsinkiDem.covers(data.latitude, data.longitude) \
-		and not HelsinkiDemFetcher.known_miss(data.latitude, data.longitude)
-	var national := "" if helsinki else GroundModel.source_for(data.latitude, data.longitude)
+	var helsinki := _ground_model_helsinki if _ground_model_started else (HelsinkiDem.covers(data.latitude, data.longitude) \
+		and not HelsinkiDemFetcher.known_miss(data.latitude, data.longitude))
+	var national := _ground_model_national if _ground_model_started else ("" if helsinki else GroundModel.source_for(data.latitude, data.longitude))
 	if not helsinki and national.is_empty():
 		return
-	_ground_done = false
-	_ground_raster = {}
-	var relief := helsinki and CityDetail.for_data(data)
-	_relief_done = not relief
-	_relief_raster = {}
-	if helsinki:
-		_ground_fetcher.fetch(data.latitude, data.longitude)
-		if relief:
-			_relief_fetcher.fetch(data.latitude, data.longitude)
-	else:
-		_model_fetcher.fetch(national, data.latitude, data.longitude)
+	if not _ground_model_started:
+		_ground_done = false
+		_ground_raster = {}
+		var relief := helsinki and CityDetail.for_data(data)
+		_relief_done = not relief
+		_relief_raster = {}
+		if helsinki:
+			_ground_fetcher.fetch(data.latitude, data.longitude)
+			if relief:
+				_relief_fetcher.fetch(data.latitude, data.longitude)
+		else:
+			_model_fetcher.fetch(national, data.latitude, data.longitude)
 	var waited := 0.0
 	var limit := HelsinkiDemFetcher.TIMEOUT_S if helsinki else GroundModelFetcher.timeout_for(national)
 	while not _ground_done and waited < limit and not _cancelled:
@@ -800,30 +818,7 @@ func _apply_far_field(data: LocationData) -> void:
 			data.dem_rings.size(), data.far_drapes.size(), not data.far_water_mask.is_empty()])
 
 func _build_far_procedural(data: LocationData) -> void:
-	# Offline backdrop: same noise family as _build_dem, wider and
-	# calmer at the centre so it never fights the detailed terrain.
-	var n := FastNoiseLite.new()
-	n.seed = data.seed_value + 5
-	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	n.frequency = 0.5
-	var grid := data.far_grid_size
-	var centre_h := data.height_at(data.grid_size / 2, data.grid_size / 2)
-	var amp := 10.0
-	if not data.heights.is_empty():
-		var r := TerrainBuilder._range_of(data.heights)
-		amp = clampf((r.y - r.x) * 1.4, 8.0, 60.0)
-	data.far_heights.resize(grid * grid)
-	data.far_centre_frac = Vector2(0.5, 0.5)
-	# Metres (T7.0): calm inside ~1.3 km (past the detailed extent),
-	# full amplitude by ~5 km — the v1 260/900-unit ramp on a 4x world.
-	var cell_m := data.far_extent_m / float(grid)
-	for z in grid:
-		for x in grid:
-			var dist_m := Vector2(float(x - grid / 2), float(z - grid / 2)).length() * cell_m
-			var grow := clampf((dist_m - 1300.0) / 3600.0, 0.0, 1.0)
-			data.far_heights[z * grid + x] = centre_h \
-				+ n.get_noise_2d(float(x) * 0.55, float(z) * 0.55) * amp * grow \
-				+ amp * 0.55 * grow
+	PipelineData.build_far_procedural(data)
 
 func _await_satellite(data: LocationData) -> void:
 	# Wait budget scales with mosaic size (9/49/169 tiles); cancel still
@@ -916,8 +911,9 @@ func _await_osm(data: LocationData) -> void:
 			_osm_waterways, _osm_trees, _osm_barriers, _osm_landmarks, warm_only):
 		used_osm = true
 		_credits[2] = "Map data: © OpenStreetMap contributors" + (" · © OpenMapTiles" if _osm.used_omt else "")
-	# The ground build reads the elevation stage's heights.
-	while not _elevation_landed and not _cancelled:
+	# The ground build reads only the near elevation heights + ground_model,
+	# not the far-field rings/drapes, so it overlaps _apply_far and _await_far_city.
+	while not _near_elevation_landed and not _cancelled:
 		await get_tree().process_frame
 	if _cancelled:
 		return
@@ -982,6 +978,7 @@ func _await_far_city(data: LocationData) -> void:
 				fallback_far_city.get("offset", Vector2.ZERO))
 			data.far_landuse = remapped["landuse"]
 			data.far_towers = remapped["towers"]
+			data.far_city_loaded = bool(fallback_far_city.get("loaded", not data.far_landuse.is_empty()))
 			data.buildings = FarCityFetcher.complete_buildings(data.buildings, data.far_towers)
 			print("FAR-CITY fetch: reused remapped live far city (%.1f s wait)" % held)
 			return
@@ -989,6 +986,7 @@ func _await_far_city(data: LocationData) -> void:
 		return
 	data.far_landuse = _farcity_landuse
 	data.far_towers = _farcity_towers
+	data.far_city_loaded = _farcity.succeeded
 	data.buildings = FarCityFetcher.complete_buildings(data.buildings, data.far_towers)
 	print("FAR-CITY fetch: %s" % str(_farcity.timings))
 

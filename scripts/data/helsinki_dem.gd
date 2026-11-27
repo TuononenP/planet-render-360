@@ -234,26 +234,39 @@ static func grid_latlon(data: LocationData, gx: float, gz: float) -> Vector2:
 ## the Terrarium heights to register the far rings against the sea.
 static func apply(data: LocationData) -> bool:
 	var raster: Dictionary = data.ground_model
-	if raster.is_empty() or data.dem_source.get("ground_model", "") == "" \
+	if raster.is_empty() or str(data.dem_source.get("ground_model", "")) != "helsinki_2021_1m" \
 			or not DemRegistration.applies(data):
 		return false
 	var grid := data.grid_size
 	var heights := PackedFloat32Array()
 	heights.resize(grid * grid)
+	# Precompute separable 1D lat/lon tables (grid_latlon x depends only on x, z only on z).
+	var lons := PackedFloat64Array()
+	var lats := PackedFloat64Array()
+	lons.resize(grid)
+	lats.resize(grid)
+	for x in grid:
+		lons[x] = grid_latlon(data, float(x), 0.0).y
+	for z in grid:
+		lats[z] = grid_latlon(data, 0.0, float(z)).x
+	var orig: Vector2 = raster["origin"]
+	var rsize: Vector2i = raster["size"]
+	var rcell: Vector2 = raster["cell"]
+	var e_lo := orig.x + 5.0
+	var e_hi := orig.x + float(rsize.x) * rcell.x - 5.0
+	var n_lo := orig.y - float(rsize.y) * rcell.y + 5.0
+	var n_hi := orig.y - 5.0
 	var mn := INF
 	var mx := -INF
 	for z in grid:
+		var lat := lats[z]
 		for x in grid:
-			var ll := grid_latlon(data, float(x), float(z))
-			var p := gk25(ll.x, ll.y)
+			var p := gk25(lat, lons[x])
 			var h := sample(raster, p.x, p.y)
 			if is_nan(h):
 				# Past the raster (the corners of a wide window): the nearest
 				# resolved value, never the Terrarium datum.
-				h = sample(raster, clampf(p.x, float(raster["origin"].x) + 5.0,
-						float(raster["origin"].x) + float(raster["size"].x) * float(raster["cell"].x) - 5.0),
-					clampf(p.y, float(raster["origin"].y) - float(raster["size"].y) * float(raster["cell"].y) + 5.0,
-						float(raster["origin"].y) - 5.0))
+				h = sample(raster, clampf(p.x, e_lo, e_hi), clampf(p.y, n_lo, n_hi))
 				if is_nan(h):
 					# A gap inside the window (past the city border): the
 					# Terrarium height there, already sea-corrected.

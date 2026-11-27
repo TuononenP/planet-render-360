@@ -246,6 +246,9 @@ var rail_stations: Array = []
 ## retail, points: PackedVector2Array, holes: Array} in metre XZ, from
 ## FarCityFetcher's one cached ring query. Empty = imagery-only far city.
 var far_landuse: Array = []
+## True when FarCityFetcher returned a valid OSM far-city payload (even if
+## far_landuse is empty because the 12 km ring is genuinely uninhabited).
+var far_city_loaded: bool = false
 ## v2 (T5.4): real tall buildings (height ≥ 50 m or ≥ 15 levels) in the
 ## same ring — {footprint: PackedVector2Array, x, z, height} metres. The
 ## only source of far modern-tower clusters (La Défense); never invented.

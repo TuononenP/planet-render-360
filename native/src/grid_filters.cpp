@@ -166,6 +166,40 @@ PackedFloat32Array GridFilters::edge_blur(const PackedFloat32Array &src, int siz
 	return out;
 }
 
+PackedFloat32Array GridFilters::bilinear_resample(const PackedFloat32Array &src, int src_w, int src_h,
+		const PackedFloat32Array &fx, const PackedFloat32Array &fy) {
+	const int out_w = (int)fx.size();
+	const int out_h = (int)fy.size();
+	PackedFloat32Array out;
+	if (src_w < 2 || src_h < 2 || out_w <= 0 || out_h <= 0 || src.size() < (int64_t)src_w * src_h) {
+		return out;
+	}
+	out.resize((int64_t)out_w * out_h);
+	const float *s = src.ptr();
+	const float *fxp = fx.ptr();
+	const float *fyp = fy.ptr();
+	float *o = out.ptrw();
+	const double max_x = (double)(src_w - 1);
+	const double max_y = (double)(src_h - 1);
+	for (int z = 0; z < out_h; ++z) {
+		const double fz = std::clamp((double)fyp[z], 0.0, max_y);
+		const int y0 = std::min((int)fz, src_h - 2);
+		const double ty = fz - (double)y0;
+		const float *row0 = s + (int64_t)y0 * src_w;
+		const float *row1 = row0 + src_w;
+		float *dst = o + (int64_t)z * out_w;
+		for (int x = 0; x < out_w; ++x) {
+			const double fxv = std::clamp((double)fxp[x], 0.0, max_x);
+			const int x0 = std::min((int)fxv, src_w - 2);
+			const double tx = fxv - (double)x0;
+			const double a = (double)row0[x0] + ((double)row0[x0 + 1] - (double)row0[x0]) * tx;
+			const double b = (double)row1[x0] + ((double)row1[x0 + 1] - (double)row1[x0]) * tx;
+			dst[x] = (float)(a + (b - a) * ty);
+		}
+	}
+	return out;
+}
+
 void GridFilters::_bind_methods() {
 	ClassDB::bind_static_method("GridFilters", D_METHOD("edge_blur", "src", "size", "inv"), &GridFilters::edge_blur);
 	ClassDB::bind_static_method("GridFilters", D_METHOD("rank_filter", "src", "size", "r", "lowest"), &GridFilters::rank_filter);
@@ -173,6 +207,8 @@ void GridFilters::_bind_methods() {
 	ClassDB::bind_static_method("GridFilters", D_METHOD("box_sum", "src", "size", "r", "rows"), &GridFilters::box_sum);
 	ClassDB::bind_static_method("GridFilters", D_METHOD("relax", "filled", "holes", "size", "sweeps"), &GridFilters::relax);
 	ClassDB::bind_static_method("GridFilters", D_METHOD("box_mean", "src", "size", "r", "horizontal"), &GridFilters::box_mean);
+	ClassDB::bind_static_method("GridFilters", D_METHOD("bilinear_resample", "src", "src_w", "src_h", "fx", "fy"),
+			&GridFilters::bilinear_resample);
 }
 
 } // namespace godot

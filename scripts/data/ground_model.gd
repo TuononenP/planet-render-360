@@ -315,18 +315,45 @@ static func apply(data: LocationData) -> bool:
 			or not DemRegistration.applies(data) or not fill_missing(raster):
 		return false
 	var grid := data.grid_size
-	var heights := PackedFloat32Array()
-	heights.resize(grid * grid)
+	var size: Vector2i = raster["size"]
+	var origin: Vector2 = raster["origin"]
+	var cell: Vector2 = raster["cell"]
+	var v: PackedFloat32Array = raster["values"]
+	# Precompute separable 1D fractional raster coordinates: Mercator X depends
+	# only on x and Mercator Y only on z.
+	var fx := PackedFloat32Array()
+	var fy := PackedFloat32Array()
+	fx.resize(grid)
+	fy.resize(grid)
+	for x in grid:
+		var mx := merc(0.0, HelsinkiDem.grid_latlon(data, float(x), 0.0).y).x
+		fx[x] = clampf((mx - origin.x) / cell.x - 0.5, 0.0, float(size.x - 1))
+	for z in grid:
+		var my := merc(HelsinkiDem.grid_latlon(data, 0.0, float(z)).x, 0.0).y
+		fy[z] = clampf((origin.y - my) / cell.y - 0.5, 0.0, float(size.y - 1))
+	var heights: PackedFloat32Array
+	if BareEarth._native and ClassDB.class_has_method("GridFilters", "bilinear_resample"):
+		heights = ClassDB.class_call_static("GridFilters", "bilinear_resample", v, size.x, size.y, fx, fy)
+	else:
+		heights = PackedFloat32Array()
+		heights.resize(grid * grid)
+		for z in grid:
+			var fyv := fy[z]
+			var y0 := mini(int(fyv), size.y - 2)
+			var ty := fyv - float(y0)
+			var row0 := y0 * size.x
+			var row1 := row0 + size.x
+			for x in grid:
+				var fxv := fx[x]
+				var x0 := mini(int(fxv), size.x - 2)
+				var tx := fxv - float(x0)
+				heights[z * grid + x] = lerpf(lerpf(v[row0 + x0], v[row0 + x0 + 1], tx),
+					lerpf(v[row1 + x0], v[row1 + x0 + 1], tx), ty)
 	var mn := INF
 	var mx := -INF
-	for z in grid:
-		for x in grid:
-			var ll := HelsinkiDem.grid_latlon(data, float(x), float(z))
-			var m := merc(ll.x, ll.y)
-			var h := sample(raster, m.x, m.y)
-			heights[z * grid + x] = h
-			mn = minf(mn, h)
-			mx = maxf(mx, h)
+	for h in heights:
+		mn = minf(mn, h)
+		mx = maxf(mx, h)
 	data.heights = heights
 	data.centre_elevation_m = heights[(grid / 2) * grid + grid / 2]
 	data.relief_metres = mx - mn

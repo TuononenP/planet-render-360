@@ -182,22 +182,29 @@ func _init(data: LocationData, abort: BuildAbort = null) -> void:
 		for z in size:
 			tz[z] = DemRegistration.grid_index(data, size, step_m, 0, z).y
 		# Bilinear with 4 direct reads + 3 lerps, same as _grid_bilinear.
-		for z in size:
-			var fz := clampf(tz[z], 0.0, float(grid - 1))
-			var z0 := mini(int(fz), grid - 2)
-			var tz_w := fz - float(z0)
-			for x in size:
-				var fx := clampf(tx[x], 0.0, float(grid - 1))
-				var x0 := mini(int(fx), grid - 2)
-				var tx_w := fx - float(x0)
-				var a := lerpf(data.height_at(x0, z0), data.height_at(x0 + 1, z0), tx_w)
-				var b := lerpf(data.height_at(x0, z0 + 1), data.height_at(x0 + 1, z0 + 1), tx_w)
-				_surface[z * size + x] = lerpf(a, b, tz_w)
+		if BareEarth._native and ClassDB.class_has_method("GridFilters", "bilinear_resample"):
+			_surface = ClassDB.class_call_static("GridFilters", "bilinear_resample",
+				data.heights, grid, grid, tx, tz)
+		else:
+			for z in size:
+				var fz := clampf(tz[z], 0.0, float(grid - 1))
+				var z0 := mini(int(fz), grid - 2)
+				var tz_w := fz - float(z0)
+				for x in size:
+					var fx := clampf(tx[x], 0.0, float(grid - 1))
+					var x0 := mini(int(fx), grid - 2)
+					var tx_w := fx - float(x0)
+					var a := lerpf(data.height_at(x0, z0), data.height_at(x0 + 1, z0), tx_w)
+					var b := lerpf(data.height_at(x0, z0 + 1), data.height_at(x0 + 1, z0 + 1), tx_w)
+					_surface[z * size + x] = lerpf(a, b, tz_w)
 	elif frac >= 0.9999:
 		# 1:1 fast path — bit-identical to v1, no remap.
-		for z in size:
-			for x in size:
-				_surface[z * size + x] = data.height_at(x, z)
+		if data.heights.size() == size * size:
+			_surface = data.heights.duplicate()
+		else:
+			for z in size:
+				for x in size:
+					_surface[z * size + x] = data.height_at(x, z)
 	else:
 		# Central sub-window bilinear via per-axis tables.
 		var half := float(size) * 0.5
@@ -209,17 +216,21 @@ func _init(data: LocationData, abort: BuildAbort = null) -> void:
 			fx_table[x] = clampf((float(x) - half) * frac + half, 0.0, float(size - 1))
 		for z in size:
 			fz_table[z] = clampf((float(z) - half) * frac + half, 0.0, float(size - 1))
-		for z in size:
-			var fz2 := fz_table[z]
-			var z0 := mini(int(fz2), size - 2)
-			var tz2 := fz2 - float(z0)
-			for x in size:
-				var fx2 := fx_table[x]
-				var x0 := mini(int(fx2), size - 2)
-				var tx2 := fx2 - float(x0)
-				var a := lerpf(data.height_at(x0, z0), data.height_at(x0 + 1, z0), tx2)
-				var b := lerpf(data.height_at(x0, z0 + 1), data.height_at(x0 + 1, z0 + 1), tx2)
-				_surface[z * size + x] = lerpf(a, b, tz2)
+		if BareEarth._native and ClassDB.class_has_method("GridFilters", "bilinear_resample"):
+			_surface = ClassDB.class_call_static("GridFilters", "bilinear_resample",
+				data.heights, size, size, fx_table, fz_table)
+		else:
+			for z in size:
+				var fz2 := fz_table[z]
+				var z0 := mini(int(fz2), size - 2)
+				var tz2 := fz2 - float(z0)
+				for x in size:
+					var fx2 := fx_table[x]
+					var x0 := mini(int(fx2), size - 2)
+					var tx2 := fx2 - float(x0)
+					var a := lerpf(data.height_at(x0, z0), data.height_at(x0 + 1, z0), tx2)
+					var b := lerpf(data.height_at(x0, z0 + 1), data.height_at(x0 + 1, z0 + 1), tx2)
+					_surface[z * size + x] = lerpf(a, b, tz2)
 	# ArcticDEM (≥60°N) and SRTM / EU-DEM tiles are surface models: strip
 	# roofs and tree crowns.
 	if BareEarth.applies(data):

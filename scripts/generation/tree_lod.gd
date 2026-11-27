@@ -16,6 +16,9 @@ const ROW := 16
 ## Name of the node holding the tree MultiMeshes and the "tree_lod"
 ## state (one node, so flat adoption into the world keeps the meta).
 const SET_NAME := "VegTreeSet"
+static var _native := ClassDB.class_exists("CanopyKernels") \
+	and ClassDB.class_has_method("CanopyKernels", "tree_state") \
+	and ClassDB.class_has_method("CanopyKernels", "tree_assign")
 
 ## LOD-independent instancing state for a VegetationBuilder plan.
 static func state(plan: Dictionary, ctx: Dictionary) -> Dictionary:
@@ -25,21 +28,50 @@ static func state(plan: Dictionary, ctx: Dictionary) -> Dictionary:
 	var m2u: float = ctx["m2u"]
 	var season: int = ctx["season"]
 	var names := PackedStringArray()
+	var name_to_id := {}
 	var spi := PackedInt32Array()
 	var sector := PackedByteArray()
 	var p3 := PackedVector3Array()
 	var rows := PackedFloat32Array()
 	var n := pos.size()
 	spi.resize(n)
-	sector.resize(n)
 	p3.resize(n)
+	if _native:
+		var sc2 := PackedVector2Array()
+		sc2.resize(n)
+		for i in n:
+			var sp := str(sps[i])
+			var k: int = name_to_id.get(sp, -1)
+			if k < 0:
+				k = names.size()
+				names.append(sp)
+				name_to_id[sp] = k
+			spi[i] = k
+			p3[i] = pos[i]
+			sc2[i] = scl[i]
+		var h_var := PackedFloat32Array()
+		var evergreen := PackedByteArray()
+		h_var.resize(names.size())
+		evergreen.resize(names.size())
+		for k in names.size():
+			var sp := names[k]
+			h_var[k] = float(TreeSpecies.spec(sp).get("h_var", 0.2))
+			evergreen[k] = 1 if TreeSpecies.is_evergreen(sp) else 0
+		var built: Dictionary = ClassDB.class_call_static("CanopyKernels", "tree_state",
+			p3, spi, sc2, h_var, evergreen, m2u, season, VegetationBuilder.SECTORS)
+		return {"pos": p3, "spi": spi, "sector": built["sector"], "names": names, "rows": built["rows"],
+			"full_u": float(ctx["full_r"]) * m2u, "mid_u": float(ctx["mid_r"]) * m2u,
+			"budget": int(ctx["budget"]), "cap": int(ctx["budget"]) * VegetationBuilder.IMPOSTOR_FACTOR,
+			"season": season, "snow": float(ctx["snow"]), "sway": float(ctx["sway"])}
+	sector.resize(n)
 	rows.resize(n * ROW)
 	for i in n:
 		var sp := str(sps[i])
-		var k := names.find(sp)
+		var k: int = name_to_id.get(sp, -1)
 		if k < 0:
 			k = names.size()
 			names.append(sp)
+			name_to_id[sp] = k
 		spi[i] = k
 		var p: Vector3 = pos[i]
 		p3[i] = p
@@ -94,6 +126,9 @@ static func assign(st: Dictionary, eye: Vector2) -> Dictionary:
 	var mid_u: float = st["mid_u"]
 	var budget: int = st["budget"]
 	var cap: int = st["cap"]
+	if _native:
+		return ClassDB.class_call_static("CanopyKernels", "tree_assign",
+			pos, spi, sector, rows, names, eye, full_u, mid_u, budget, cap, VegetationBuilder.SECTORS)
 	var n := pos.size()
 	# Sort by distance natively: distance (1/16 unit steps) in the high
 	# bits, index in the low 24.

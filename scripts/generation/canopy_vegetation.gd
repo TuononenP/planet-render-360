@@ -84,7 +84,8 @@ static func add(plan: Dictionary, data: LocationData, ground: GroundTruth,
 				var t := clampf((pv - a).dot(b - a) / maxf((b - a).length_squared(), 1.0), 0.0, 1.0)
 				if pv.distance_to(a.lerp(b, t)) < lerpf(float(sl[2]), float(sl[3]), t):
 					continue
-			if ground.asl_y(ground.height_at_world(x, z)) > float(ctx["treeline"]):
+			var hy := ground.height_at_world(x, z)
+			if ground.asl_y(hy) > float(ctx["treeline"]):
 				continue
 			var jitter := 1.0
 			if bool(ctx.get("zone", false)):
@@ -94,13 +95,13 @@ static func add(plan: Dictionary, data: LocationData, ground: GroundTruth,
 				jitter = 0.7 + 0.6 * VegetationBuilder._hash(x, z, seed + 44.0)
 			var measured_canopy := (flgs[i] & 1) != 0
 			var in_park := (flgs[i] & 2) != 0
-			var pick := VegetationBuilder._species_at(x, z, "park" if in_park else "forest", ground, ctx)
+			var pick := VegetationBuilder._species_at(x, z, "park" if in_park else "forest", ground, ctx, "", "", hy)
 			var species := str(pick[0])
 			var measured := float(vals[i]) if measured_canopy else 12.0
 			var size := clampf(measured / float(TreeSpecies.spec(species).get("h", 15.0)), 0.2, 2.5)
 			if jitter != 1.0:
 				size = clampf((size if measured_canopy else 1.0) * jitter, 0.2, 2.5)
-			VegetationBuilder._add(plan, x, z, ground, species, size, 1.0, false)
+			VegetationBuilder._add(plan, x, z, ground, species, size, 1.0, false, hy)
 			added += 1
 		return added
 	var buckets := {}

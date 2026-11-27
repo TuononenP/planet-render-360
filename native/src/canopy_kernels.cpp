@@ -3,12 +3,18 @@
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/math.hpp>
+#include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector3.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <vector>
 
 namespace godot {
@@ -233,6 +239,164 @@ Dictionary CanopyKernels::build_instances(const PackedFloat64Array &xs, const Pa
 	return out;
 }
 
+// VegetationBuilder._hash: sin(...) * 43758.5453 - floor(...)
+double veg_hash(double x, double z, double salt) {
+	const double v = std::sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
+	return v - std::floor(v);
+}
+
+Dictionary CanopyKernels::tree_state(const PackedVector3Array &pos, const PackedInt32Array &spi,
+		const PackedVector2Array &scale, const PackedFloat32Array &h_var,
+		const PackedByteArray &evergreen, double m2u, int season, int sectors) {
+	const int64_t n = pos.size();
+	PackedByteArray sector;
+	PackedFloat32Array rows;
+	sector.resize(n);
+	rows.resize(n * 16);
+	const Vector3 *pp = pos.ptr();
+	const int32_t *spip = spi.ptr();
+	const Vector2 *scp = scale.ptr();
+	const float *hvp = h_var.ptr();
+	const uint8_t *evp = evergreen.ptr();
+	uint8_t *secp = sector.ptrw();
+	float *rowp = rows.ptrw();
+	const int64_t n_sp = h_var.size();
+	for (int64_t i = 0; i < n; ++i) {
+		const Vector3 p = pp[i];
+		const int32_t k = spip[i];
+		int s = (int)std::floor((std::atan2((double)p.z, (double)p.x) + Math::PI) / Math::TAU * (double)sectors);
+		s = ((s % sectors) + sectors) % sectors;
+		secp[i] = (uint8_t)s;
+		const double h1 = veg_hash(p.x, p.z, 11.0);
+		const double h2 = veg_hash(p.x, p.z, 12.0);
+		const double h3 = veg_hash(p.x, p.z, 13.0);
+		const double hv = (k >= 0 && k < n_sp) ? (double)hvp[k] : 0.2;
+		const Vector2 sc = scp[i];
+		const double sy = (double)sc.x * (1.0 + (h1 - 0.5) * 2.0 * hv);
+		const double sxz = sy * (double)sc.y * (0.9 + h2 * 0.2);
+		Basis basis(Vector3(0, 1, 0), (real_t)(h3 * Math::TAU));
+		Vector3 tilt_axis((real_t)std::cos(h1 * 9.0), 0.0f, (real_t)std::sin(h1 * 9.0));
+		basis = Basis(tilt_axis, (real_t)((h2 - 0.5) * 0.06)) * basis;
+		basis.scale(Vector3((real_t)(sxz * m2u), (real_t)(sy * m2u), (real_t)(sxz * m2u)));
+		const double v = 0.9 + h1 * 0.2;
+		double cr = v * (0.95 + h2 * 0.1);
+		double cg = v;
+		double cb = v * (0.95 + h3 * 0.1);
+		if (season == 2 && (k < 0 || k >= evergreen.size() || evp[k] == 0)) {
+			if (h2 < 0.3) {
+				cr = 1.0;
+				cg = 0.62 + h3 * 0.15;
+				cb = 0.55;
+			} else if (h2 > 0.75) {
+				cr = 0.92;
+				cg = 1.05;
+				cb = 0.8;
+			}
+		}
+		float *o = rowp + i * 16;
+		o[0] = basis.rows[0].x;
+		o[1] = basis.rows[0].y;
+		o[2] = basis.rows[0].z;
+		o[3] = p.x;
+		o[4] = basis.rows[1].x;
+		o[5] = basis.rows[1].y;
+		o[6] = basis.rows[1].z;
+		o[7] = p.y;
+		o[8] = basis.rows[2].x;
+		o[9] = basis.rows[2].y;
+		o[10] = basis.rows[2].z;
+		o[11] = p.z;
+		o[12] = (float)cr;
+		o[13] = (float)cg;
+		o[14] = (float)cb;
+		o[15] = 1.0f;
+	}
+	Dictionary out;
+	out["sector"] = sector;
+	out["rows"] = rows;
+	return out;
+}
+
+Dictionary CanopyKernels::tree_assign(const PackedVector3Array &pos, const PackedInt32Array &spi,
+		const PackedByteArray &sector, const PackedFloat32Array &rows,
+		const PackedStringArray &names, const Vector2 &eye, double full_u, double mid_u,
+		int64_t budget, int64_t cap, int sectors) {
+	const int64_t n = pos.size();
+	const Vector3 *pp = pos.ptr();
+	const int32_t *spip = spi.ptr();
+	const uint8_t *secp = sector.ptr();
+	const float *rowp = rows.ptr();
+	std::vector<int64_t> keys((size_t)n);
+	for (int64_t i = 0; i < n; ++i) {
+		const double dx = (double)pp[i].x - (double)eye.x;
+		const double dz = (double)pp[i].z - (double)eye.y;
+		const double d = std::sqrt(dx * dx + dz * dz);
+		const int64_t q = std::min((int64_t)(d * 16.0), (int64_t)0x3fffffff);
+		keys[(size_t)i] = (q << 24) | i;
+	}
+	std::sort(keys.begin(), keys.end());
+	struct GroupAcc {
+		std::vector<float> buf;
+		std::vector<Vector3> origins;
+	};
+	std::map<int64_t, GroupAcc> groups_acc;
+	int64_t lod_counts[3] = { 0, 0, 0 };
+	int64_t mesh_trees = 0;
+	int64_t imp_trees = 0;
+	int64_t dropped = 0;
+	for (int64_t key : keys) {
+		const int64_t i = key & 0xffffff;
+		const Vector3 p = pp[i];
+		const double dx = (double)p.x - (double)eye.x;
+		const double dz = (double)p.z - (double)eye.y;
+		const double d = std::sqrt(dx * dx + dz * dz);
+		int lod = d <= full_u ? 0 : (d <= mid_u ? 1 : 2);
+		if (lod < 2 && mesh_trees >= budget) lod = 2;
+		if (lod == 2 && imp_trees >= cap) {
+			++dropped;
+			continue;
+		}
+		if (lod < 2) ++mesh_trees;
+		else ++imp_trees;
+		++lod_counts[lod];
+		const int64_t g = ((int64_t)spip[i] * 3 + lod) * sectors + (int64_t)secp[i];
+		GroupAcc &acc = groups_acc[g];
+		const float *src = rowp + i * 16;
+		acc.buf.insert(acc.buf.end(), src, src + 16);
+		acc.origins.push_back(p);
+	}
+	Dictionary groups;
+	for (auto &kv : groups_acc) {
+		const int64_t g = kv.first;
+		const GroupAcc &acc = kv.second;
+		const int64_t count = (int64_t)acc.origins.size();
+		PackedFloat32Array pbuf;
+		pbuf.resize((int64_t)acc.buf.size());
+		std::copy(acc.buf.begin(), acc.buf.end(), pbuf.ptrw());
+		PackedVector3Array porig;
+		porig.resize(count);
+		std::copy(acc.origins.begin(), acc.origins.end(), porig.ptrw());
+		const int64_t s = g % sectors;
+		const int64_t lod = (g / sectors) % 3;
+		const String sp = names[(int64_t)(g / sectors / 3)];
+		Array entry;
+		entry.append(pbuf);
+		entry.append(porig);
+		entry.append(count);
+		groups[sp + String("|") + String::num_int64(lod) + String("|") + String::num_int64(s)] = entry;
+	}
+	Array lods;
+	lods.append(lod_counts[0]);
+	lods.append(lod_counts[1]);
+	lods.append(lod_counts[2]);
+	Dictionary out;
+	out["groups"] = groups;
+	out["lod"] = lods;
+	out["dropped"] = dropped;
+	out["eye"] = eye;
+	return out;
+}
+
 void CanopyKernels::_bind_methods() {
 	ClassDB::bind_static_method("CanopyKernels",
 			D_METHOD("probes", "cells", "dists", "steps", "drapes", "lat", "lon", "dark", "min_green", "cell_m",
@@ -242,6 +406,13 @@ void CanopyKernels::_bind_methods() {
 			D_METHOD("build_instances", "xs", "zs", "rgb", "widens", "far_params", "dem_rings", "far_ok",
 					"bands", "mix_weights", "winter", "stand"),
 			&CanopyKernels::build_instances);
+	ClassDB::bind_static_method("CanopyKernels",
+			D_METHOD("tree_state", "pos", "spi", "scale", "h_var", "evergreen", "m2u", "season", "sectors"),
+			&CanopyKernels::tree_state);
+	ClassDB::bind_static_method("CanopyKernels",
+			D_METHOD("tree_assign", "pos", "spi", "sector", "rows", "names", "eye", "full_u", "mid_u", "budget",
+					"cap", "sectors"),
+			&CanopyKernels::tree_assign);
 }
 
 } // namespace godot

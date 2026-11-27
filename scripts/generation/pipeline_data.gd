@@ -84,3 +84,44 @@ static func build_dem(data: LocationData) -> void:
 	# Procedural heights are already metre-scale numbers, read as ASL
 	# since T1.3; record the centre so builders/tests see a datum.
 	data.centre_elevation_m = data.height_at(size / 2, size / 2)
+
+## Procedural far-backdrop heights when real z8 far DEM is unavailable.
+static func build_far_procedural(data: LocationData) -> void:
+	var n := FastNoiseLite.new()
+	n.seed = data.seed_value + 5
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.5
+	var grid := data.far_grid_size
+	var centre_h := data.height_at(data.grid_size / 2, data.grid_size / 2)
+	var amp := 10.0
+	if not data.heights.is_empty():
+		var r := TerrainBuilder._range_of(data.heights)
+		amp = clampf((r.y - r.x) * 1.4, 8.0, 60.0)
+	data.far_heights.resize(grid * grid)
+	data.far_centre_frac = Vector2(0.5, 0.5)
+	var cell_m := data.far_extent_m / float(grid)
+	for z in grid:
+		for x in grid:
+			var dist_m := Vector2(float(x - grid / 2), float(z - grid / 2)).length() * cell_m
+			var grow := clampf((dist_m - 1300.0) / 3600.0, 0.0, 1.0)
+			data.far_heights[z * grid + x] = centre_h \
+				+ n.get_noise_2d(float(x) * 0.55, float(z) * 0.55) * amp * grow \
+				+ amp * 0.55 * grow
+
+## Joins per-stage, city-register and land-cover attribution lines in stage order.
+static func build_attribution(data: LocationData, stage_count: int, credits_map: Dictionary,
+		city_credits: Array[String], canopy_source: String) -> String:
+	var credits: Array[String] = []
+	for i in stage_count:
+		if credits_map.has(i):
+			credits.append(str(credits_map[i]))
+	credits.append_array(city_credits)
+	if data.landcover_image != null:
+		credits.append("Land cover: © ESA WorldCover project 2021 (contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium)")
+	if HsyCover.applies(data):
+		credits.append(HsyCover.CREDIT)
+	if data.canopy_image != null and canopy_source.begins_with("hsy"):
+		credits.append(HsyCanopy.CREDIT)
+	if data.canopy_image != null and canopy_source != "hsy":
+		credits.append("Canopy height: © Meta and World Resources Institute (CHMv2 2026; source imagery © 2016 Vantor; accessed %s)" % LandcoverFetcher.accessed_date("canopy", data.latitude, data.longitude))
+	return " · ".join(credits)

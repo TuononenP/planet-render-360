@@ -588,7 +588,8 @@ void fabric_row(const City &c, int j, Row &row) {
 					continue;
 				}
 				if (kind == "house") {
-					for (int hi = 0; hi < 2; hi++) {
+					int n_houses = s < 0.38 ? 1 : 2;
+					for (int hi = 0; hi < n_houses; hi++) {
 						Vector2 o((at_hash(c, lc.x, lc.y, 5.0 + hi) - 0.5) * lot * HOUSE_SPREAD, ((double)hi - 0.5) * lot * 0.45);
 						mass(c, row, lc + o.rotated(yaw),
 								Vector2(Math::lerp(9.0, 14.0, at_hash(c, lc.x, lc.y, 7.0 + hi)), Math::lerp(7.0, 10.0, hv)),
@@ -798,14 +799,16 @@ Dictionary CityKernels::settlement_finish(const Dictionary &features, const Dict
 		if (!present[k]) continue;
 		const int di = ids[k];
 		const double l = ls[k], g = gs[k], lmed = l0[di], gmed = g0[di];
+		const double g_ref = std::min(gmed, 0.055);
+		const double l_ref = std::max(lmed, 0.25);
 		int cover = 0;
 		if (brs[k] > 0.06) cover = 2;
-		else if (g > gmed + 0.025) cover = 1;
-		else if (l < 0.7 * lmed && g < gmed + 0.01) cover = 2;
+		else if (g > g_ref + 0.025) cover = 1;
+		else if (l < 0.7 * l_ref && g < g_ref + 0.01) cover = 2;
 		blocked.set(k, cover);
 		if (cover == 0) {
-			const double not_green = std::clamp((gmed + 0.02 - g) / 0.03, 0.0, 1.0);
-			const double not_dark = std::clamp((l - 0.75 * lmed) / std::max(0.25 * lmed, 0.01), 0.0, 1.0);
+			const double not_green = std::clamp((g_ref + 0.02 - g) / 0.03, 0.0, 1.0);
+			const double not_dark = std::clamp((l - 0.75 * l_ref) / std::max(0.25 * l_ref, 0.01), 0.0, 1.0);
 			const double busy = std::clamp((stds[k] - 0.06) / 0.06, 0.0, 1.0);
 			raw.set(k, not_green * not_dark * busy);
 		}
