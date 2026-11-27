@@ -836,6 +836,100 @@ Dictionary CityKernels::settlement_finish(const Dictionary &features, const Dict
 	return out;
 }
 
+Dictionary CityKernels::settlement_landuse(const Array &polys, int n, int half, const Vector2 &shift,
+		double cell_m, double radius_m, const PackedByteArray &blocked,
+		const PackedFloat32Array &score_in, const PackedByteArray &cls_in,
+		const Dictionary &osm_scores) {
+	if (n <= 0 || cell_m <= 0.0) {
+		Dictionary out;
+		out["in_osm"] = PackedByteArray();
+		out["score"] = score_in.duplicate();
+		out["cls"] = cls_in.duplicate();
+		return out;
+	}
+	const int64_t count = (int64_t)n * n;
+	PackedByteArray in_osm;
+	in_osm.resize(count);
+	uint8_t *iop = in_osm.ptrw();
+	std::memset(iop, 0, (size_t)count);
+	PackedFloat32Array score = score_in.duplicate();
+	PackedByteArray cls = cls_in.duplicate();
+	if (score.size() != count) score.resize(count);
+	if (cls.size() != count) cls.resize(count);
+	float *sp = score.ptrw();
+	uint8_t *cp = cls.ptrw();
+	const uint8_t *bp = blocked.ptr();
+	const bool has_blocked = blocked.size() == count;
+	std::vector<double> xs;
+	xs.reserve(64);
+	for (int64_t pi = 0; pi < polys.size(); ++pi) {
+		const Variant v = polys[pi];
+		if (v.get_type() != Variant::DICTIONARY) continue;
+		const Dictionary pd = v;
+		const PackedVector2Array pts = pd.get("points", PackedVector2Array());
+		if (pts.size() < 3) continue;
+		const String kind = String(pd.get("class", "residential"));
+		const float floor_s = (float)(double)osm_scores.get(kind, 0.5);
+		const uint8_t c = kind == "industrial" ? (uint8_t)INDUSTRIAL
+				: (kind == "commercial" || kind == "retail" ? (uint8_t)COMMERCIAL : (uint8_t)RESIDENTIAL);
+		const Vector2 *pp = pts.ptr();
+		double min_x = pp[0].x, max_x = pp[0].x, min_y = pp[0].y, max_y = pp[0].y;
+		for (int64_t k = 1; k < pts.size(); ++k) {
+			if (pp[k].x < min_x) min_x = pp[k].x;
+			else if (pp[k].x > max_x) max_x = pp[k].x;
+			if (pp[k].y < min_y) min_y = pp[k].y;
+			else if (pp[k].y > max_y) max_y = pp[k].y;
+		}
+		if (max_x < -radius_m || max_y < -radius_m || min_x > radius_m || min_y > radius_m) continue;
+		const int j0 = std::clamp((int)std::floor((min_y + (double)shift.y) / cell_m) + half, 0, n - 1);
+		const int j1 = std::clamp((int)std::floor((max_y + (double)shift.y) / cell_m) + half, 0, n - 1);
+		const Array holes = pd.get("holes", Array());
+		std::vector<PackedVector2Array> rings;
+		rings.reserve(1 + (size_t)holes.size());
+		rings.push_back(pts);
+		for (int64_t hi = 0; hi < holes.size(); ++hi) {
+			const PackedVector2Array h = holes[hi];
+			if (h.size() >= 3) rings.push_back(h);
+		}
+		for (int j = j0; j <= j1; ++j) {
+			const double zy = ((double)(j - half) + 0.5) * cell_m - (double)shift.y;
+			xs.clear();
+			for (const PackedVector2Array &ring : rings) {
+				const int64_t rn = ring.size();
+				const Vector2 *rp = ring.ptr();
+				for (int64_t a = 0, b = rn - 1; a < rn; b = a++) {
+					const double ya = rp[a].y, yb = rp[b].y;
+					if ((ya > zy) != (yb > zy)) {
+						const double x_int = (double)rp[a].x + (zy - ya) * ((double)rp[b].x - (double)rp[a].x) / (yb - ya);
+						xs.push_back(x_int);
+					}
+				}
+			}
+			if (xs.size() < 2) continue;
+			std::sort(xs.begin(), xs.end());
+			const int64_t row_off = (int64_t)j * n;
+			for (size_t xi = 0; xi + 1 < xs.size(); xi += 2) {
+				const double xa = xs[xi];
+				const double xb = xs[xi + 1];
+				int i0 = std::clamp((int)std::ceil((xa + (double)shift.x) / cell_m - 0.5) + half, 0, n);
+				int i1 = std::clamp((int)std::floor((xb + (double)shift.x) / cell_m - 0.5) + half, -1, n - 1);
+				for (int i = i0; i <= i1; ++i) {
+					const int64_t k = row_off + i;
+					iop[k] = 1;
+					if (has_blocked && bp[k] != 0) continue;
+					if (floor_s > sp[k]) sp[k] = floor_s;
+					if (c != RESIDENTIAL || cp[k] == NONE) cp[k] = c;
+				}
+			}
+		}
+	}
+	Dictionary out;
+	out["in_osm"] = in_osm;
+	out["score"] = score;
+	out["cls"] = cls;
+	return out;
+}
+
 void CityKernels::_bind_methods() {
 	ClassDB::bind_static_method("CityKernels", D_METHOD("fabric", "city", "far", "dem_rings"),
 			&CityKernels::fabric);
@@ -843,6 +937,10 @@ void CityKernels::_bind_methods() {
 			&CityKernels::settlement_features);
 	ClassDB::bind_static_method("CityKernels", D_METHOD("settlement_finish", "features", "l0", "g0", "n"),
 			&CityKernels::settlement_finish);
+	ClassDB::bind_static_method("CityKernels",
+			D_METHOD("settlement_landuse", "polys", "n", "half", "shift", "cell_m", "radius_m",
+					"blocked", "score_in", "cls_in", "osm_scores"),
+			&CityKernels::settlement_landuse);
 }
 
 } // namespace godot

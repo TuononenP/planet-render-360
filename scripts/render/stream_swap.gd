@@ -27,9 +27,10 @@ static func seat(v: View360, data: LocationData, new_xz: Vector2, agl: float) ->
 	v._atmos.set_coast(v._ground.render_y(0.0), data.waterways.any(func(w: Variant) -> bool:
 		return w is Dictionary and str((w as Dictionary).get("class", "")) == "coastline"))
 	v._atmos.set_probe_origin(v._rig.position)
-	# Defer non-camera-critical UI/horizon updates off the swap frame.
+	# Stagger non-camera-critical UI/horizon updates off swap+0 so the first
+	# rendered frame of the new world stays lean.
 	var ground := v._ground
-	_defer_post_swap.call_deferred(v, data, ground)
+	_defer_post_swap(v, data, ground)
 	v._walk._spans_for = null
 	v._walk._near_at = Vector2.INF
 	v._walk._near.clear()
@@ -50,8 +51,22 @@ static func seat(v: View360, data: LocationData, new_xz: Vector2, agl: float) ->
 static func _defer_post_swap(v: View360, data: LocationData, ground: GroundTruth) -> void:
 	if not is_instance_valid(v) or v._data != data:
 		return
-	if v._horizon != null:
-		v._horizon.set_place(data, ground)
+	if not v.is_inside_tree():
+		if v._horizon != null:
+			v._horizon.set_place(data, ground)
+		if v._minimap != null:
+			v._minimap.set_place(data)
+		ViewChrome.show_place(v, data)
+		return
+	var tree := v.get_tree()
+	await tree.process_frame
+	if not is_instance_valid(v) or v._data != data:
+		return
 	if v._minimap != null:
 		v._minimap.set_place(data)
 	ViewChrome.show_place(v, data)
+	await tree.process_frame
+	if not is_instance_valid(v) or v._data != data:
+		return
+	if v._horizon != null:
+		v._horizon.set_place(data, ground)

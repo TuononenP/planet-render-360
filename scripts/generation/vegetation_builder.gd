@@ -120,9 +120,15 @@ static func _context(data: LocationData, ground: GroundTruth) -> Dictionary:
 	var noise := FastNoiseLite.new()
 	noise.seed = data.seed_value + 77
 	noise.frequency = 0.012 / WorldScale.metres_to_units()
+	var has_rock := false
+	for poly in data.land_polygons:
+		if poly is Dictionary and str((poly as Dictionary).get("class", "")) == "rock":
+			has_rock = true
+			break
 	return {
 		"preset": p, "fidelity": MaterialLibrary.fidelity_for_preset(p),
 		"m2u": WorldScale.metres_to_units(), "biome": biome, "season": data.season,
+		"has_rock": has_rock, "mix_cache": {}, "spec_h": {},
 		# Snow load outside summer; the shaders gate it per tree by the
 		# tree's own height against the climate snow line (ClimateModel
 		# globals), so slopes above the line carry snow and the valley
@@ -234,7 +240,14 @@ static func _species_at(x: float, z: float, setting: String, ground: GroundTruth
 	var noise: FastNoiseLite = ctx["noise"]
 	var u := clampf(0.5 + noise.get_noise_2d(x, z) * 0.9 + (_hash(x, z, 3.1) - 0.5) * 0.45, 0.0, 0.999)
 	var biome := str(ctx["biome"])
-	var mix := TreeSpecies.mix_for_leaf(biome, setting, leaf_type)
+	var mix_cache: Dictionary = ctx.get("mix_cache", {})
+	var mkey := biome + "|" + setting + "|" + leaf_type
+	var mix: Array
+	if mix_cache.has(mkey):
+		mix = mix_cache[mkey]
+	else:
+		mix = TreeSpecies.mix_for_leaf(biome, setting, leaf_type)
+		mix_cache[mkey] = mix
 	if str(ctx.get("city", "")) == "bangkok":
 		var o: Vector2 = ctx["origin"]
 		var ll := WorldScale.latlon_from_xz(x, z, o.x, o.y)
@@ -243,7 +256,8 @@ static func _species_at(x: float, z: float, setting: String, ground: GroundTruth
 		var zone_mix := str(zone_rule(x, z, ctx).get("tree_mix", ""))
 		if zone_mix != "":
 			mix = TreeSpecies.mix_for_leaf(zone_mix, setting, leaf_type)
-	if biome == "boreal" and ground.land_class_at(x, z) == "rock" and leaf_type != "broadleaved":
+	if biome == "boreal" and bool(ctx.get("has_rock", true)) and leaf_type != "broadleaved" \
+			and ground.land_class_at(x, z) == "rock":
 		mix = [["scots_pine", 0.8], ["birch", 0.2]]
 	var sp := TreeSpecies.pick(mix, u)
 	var size := 1.0
@@ -254,6 +268,22 @@ static func _species_at(x: float, z: float, setting: String, ground: GroundTruth
 		sp = "spruce" if _hash(x, z, 5.5) < 0.75 else "scots_pine"
 		size = clampf((tl - asl) / 350.0, 0.35, 1.0)
 	return [sp, size]
+
+static func eval_ground_batch(pts: PackedVector2Array, ground: GroundTruth, treeline: float,
+		max_slope: float) -> Dictionary:
+	if pts.is_empty() or not ClassDB.class_exists("CanopyKernels") \
+			or not ClassDB.class_has_method("CanopyKernels", "eval_tree_ground"):
+		return {}
+	var sh = ground.shoreline
+	var sh_ready := sh != null and bool(sh.ready)
+	var sh_empty := sh != null and bool(sh.empty())
+	var sh_sampler: Object = sh.sampler if sh_ready else null
+	var sh_domains: Object = sh.domains.native if sh_ready and sh.domains != null else null
+	var sh_bounds: Rect2 = sh.bounds if sh_ready else Rect2()
+	return ClassDB.class_call_static("CanopyKernels", "eval_tree_ground", pts,
+		ground._surface, ground._level, ground._size, ground._step_units, ground.water_level_m,
+		ground.datum_m, ground._y_scale, treeline, max_slope,
+		sh_sampler, sh_bounds, sh_domains, sh_empty)
 
 # --- Real OSM trees ------------------------------------------------------
 
@@ -360,9 +390,16 @@ static func _fill_band(plan: Dictionary, ground: GroundTruth, mask: VegetationMa
 		var scanned: Array = mask._native.scan_band(spacing_m, m2u, r_in, r_out, skip_gid, SYNTHETIC_BITS, 0.8)
 		var pts: PackedVector2Array = scanned[0]
 		var gids: PackedInt32Array = scanned[1]
+		var bg := eval_ground_batch(pts, ground, float(ctx["treeline"]), 1.25)
+		var bg_ok: PackedByteArray = bg.get("ok", PackedByteArray())
+		var bg_h: PackedFloat32Array = bg.get("heights", PackedFloat32Array())
+		var has_bg := bg_ok.size() == pts.size()
+		var sl: Array = ctx.get("sightline", [])
 		for i in pts.size():
 			if abort != null and abort.requested:
 				break
+			if has_bg and bg_ok[i] == 0:
+				continue
 			var x := pts[i].x
 			var z := pts[i].y
 			var g: Dictionary = mask.green[gids[i]]
@@ -389,9 +426,8 @@ static func _fill_band(plan: Dictionary, ground: GroundTruth, mask: VegetationMa
 					spread = 1.0
 			if _hash(x, z, 9.0) > p or in_sanam_luang(x, z, ctx, true):
 				continue
-			if ground.water_at(x, z) > 0.0 or LandmarkSites.tree_cleared(Vector2(x, z), ctx["tree_clears"]):
+			if LandmarkSites.tree_cleared(Vector2(x, z), ctx["tree_clears"]):
 				continue
-			var sl: Array = ctx.get("sightline", [])
 			if not sl.is_empty():
 				var a: Vector2 = sl[0]
 				var b: Vector2 = sl[1]
@@ -399,11 +435,17 @@ static func _fill_band(plan: Dictionary, ground: GroundTruth, mask: VegetationMa
 				var t := clampf((pv - a).dot(b - a) / maxf((b - a).length_squared(), 1.0), 0.0, 1.0)
 				if pv.distance_to(a.lerp(b, t)) < lerpf(float(sl[2]), float(sl[3]), t):
 					continue
-			if ground.slope_at(x, z) > 1.25:
-				continue
-			var hy := ground.height_at_world(x, z)
-			if ground.asl_y(hy) > float(ctx["treeline"]):
-				continue
+			var hy := 0.0
+			if has_bg:
+				if bg_ok[i] == 2 and ground.water_at(x, z) > 0.0:
+					continue
+				hy = bg_h[i]
+			else:
+				if ground.water_at(x, z) > 0.0 or ground.slope_at(x, z) > 1.25:
+					continue
+				hy = ground.height_at_world(x, z)
+				if ground.asl_y(hy) > float(ctx["treeline"]):
+					continue
 			var pick := _species_at(x, z, setting if setting != "orchard" else "rural", ground, ctx,
 				str(g.get("leaf_type", "")), "", hy)
 			var sp: String = pick[0]

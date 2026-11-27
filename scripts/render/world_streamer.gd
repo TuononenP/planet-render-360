@@ -615,7 +615,10 @@ func apply_swap(v: View360, data: LocationData, built: Array) -> void:
 			_parked.park(old_world, old_data, old_ground, Vector2(centre_lat, centre_lon))
 		ViewConditions.apply_surface_state(v, not dressed)
 		if dressed:
-			ViewConditions.finish_staged_dress(v, built[1] as Node3D, data)
+			var w_node := built[1] as Node3D
+			(func() -> void:
+				if is_instance_valid(v) and v._data == data and is_instance_valid(w_node):
+					ViewConditions.finish_staged_dress(v, w_node, data)).call_deferred()
 		if not _reveal.preparing(built[1]):  # late children: start() walks them
 			_reveal.prepare(built[1], old_centre)
 		_reveal.start(built[1], new_xz, v._quality_preset)

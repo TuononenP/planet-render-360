@@ -1,4 +1,5 @@
 #include "grid_filters.h"
+#include "parallel.h"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <algorithm>
@@ -146,23 +147,64 @@ PackedFloat32Array GridFilters::edge_blur(const PackedFloat32Array &src, int siz
 	const auto post = [s, size](int x, int z) {
 		return (double)s[(int64_t)std::clamp(z, 0, size - 1) * size + std::clamp(x, 0, size - 1)];
 	};
-	for (int z = 0; z < size; ++z) {
-		for (int x = 0; x < size; ++x) {
-			const double c = post(x, z);
-			double sum = c * 2.0;
-			double n = 2.0;
-			for (int dz = -1; dz <= 1; ++dz) {
-				for (int dx = -1; dx <= 1; ++dx) {
-					if (dx == 0 && dz == 0) continue;
-					const double h = post(x + dx, z + dz);
-					const double w = std::exp(-(h - c) * (h - c) * inv);
-					sum += h * w;
-					n += w;
+	parallel_for(size, [&](int z) {
+		const int64_t row = (int64_t)z * size;
+		if (z > 0 && z < size - 1) {
+			for (int x = 0; x < size; ++x) {
+				if (x > 0 && x < size - 1) {
+					const double c = (double)s[row + x];
+					double sum = c * 2.0;
+					double n = 2.0;
+					const int64_t r0 = row - size;
+					const int64_t r2 = row + size;
+					const double ns[8] = {
+						(double)s[r0 + x - 1], (double)s[r0 + x], (double)s[r0 + x + 1],
+						(double)s[row + x - 1], (double)s[row + x + 1],
+						(double)s[r2 + x - 1], (double)s[r2 + x], (double)s[r2 + x + 1]
+					};
+					for (double h : ns) {
+						const double d = h - c;
+						const double w = std::exp(-d * d * inv);
+						sum += h * w;
+						n += w;
+					}
+					o[row + x] = (float)(sum / n);
+				} else {
+					const double c = post(x, z);
+					double sum = c * 2.0;
+					double n = 2.0;
+					for (int dz = -1; dz <= 1; ++dz) {
+						for (int dx = -1; dx <= 1; ++dx) {
+							if (dx == 0 && dz == 0) continue;
+							const double h = post(x + dx, z + dz);
+							const double d = h - c;
+							const double w = std::exp(-d * d * inv);
+							sum += h * w;
+							n += w;
+						}
+					}
+					o[row + x] = (float)(sum / n);
 				}
 			}
-			o[(int64_t)z * size + x] = (float)(sum / n);
+		} else {
+			for (int x = 0; x < size; ++x) {
+				const double c = post(x, z);
+				double sum = c * 2.0;
+				double n = 2.0;
+				for (int dz = -1; dz <= 1; ++dz) {
+					for (int dx = -1; dx <= 1; ++dx) {
+						if (dx == 0 && dz == 0) continue;
+						const double h = post(x + dx, z + dz);
+						const double d = h - c;
+						const double w = std::exp(-d * d * inv);
+						sum += h * w;
+						n += w;
+					}
+				}
+				o[row + x] = (float)(sum / n);
+			}
 		}
-	}
+	});
 	return out;
 }
 

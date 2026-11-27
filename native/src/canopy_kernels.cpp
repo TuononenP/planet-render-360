@@ -1,5 +1,6 @@
 #include "canopy_kernels.h"
 #include "far_sampling.h"
+#include "parallel.h"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/math.hpp>
@@ -397,6 +398,131 @@ Dictionary CanopyKernels::tree_assign(const PackedVector3Array &pos, const Packe
 	return out;
 }
 
+Dictionary CanopyKernels::eval_tree_ground(const PackedVector2Array &pts, const PackedFloat32Array &surface,
+		const PackedFloat32Array &level, int size, double step_units, double water_level_m,
+		double datum_m, double y_scale, double treeline_m, double max_slope,
+		const Ref<ShoreSampler> &shore_sampler, const Rect2 &shore_bounds,
+		const Ref<ShoreDomainIndex> &shore_domains, bool shore_empty) {
+	const int64_t n = pts.size();
+	PackedByteArray ok;
+	PackedFloat32Array heights;
+	ok.resize(n);
+	heights.resize(n);
+	if (n == 0) {
+		Dictionary out;
+		out["ok"] = ok;
+		out["heights"] = heights;
+		return out;
+	}
+	const Vector2 *pp = pts.ptr();
+	uint8_t *okp = ok.ptrw();
+	float *hp = heights.ptrw();
+	const float *sp = surface.ptr();
+	const int64_t s_len = surface.size();
+	const float *lp = level.ptr();
+	const int64_t l_len = level.size();
+	const bool has_shore = shore_sampler.is_valid();
+	const bool has_domains = shore_domains.is_valid();
+	const bool has_grid = size >= 2 && s_len == (int64_t)size * size;
+	const bool has_level = size >= 2 && l_len == (int64_t)size * size;
+	const ShoreSampler *ss = has_shore ? shore_sampler.ptr() : nullptr;
+	const ShoreDomainIndex *sd = has_domains ? shore_domains.ptr() : nullptr;
+	const Vector2 sb_min = shore_bounds.position;
+	const Vector2 sb_max = shore_bounds.get_end();
+
+	auto sample_h = [&](double x, double z) -> double {
+		if (ss != nullptr) {
+			const double cx = std::clamp(x, (double)sb_min.x, (double)sb_max.x);
+			const double cz = std::clamp(z, (double)sb_min.y, (double)sb_max.y);
+			return ss->height(cx, cz);
+		}
+		if (!has_grid) {
+			return water_level_m;
+		}
+		const double fx = std::clamp(x / step_units + (double)size * 0.5, 0.0, (double)(size - 1));
+		const double fz = std::clamp(z / step_units + (double)size * 0.5, 0.0, (double)(size - 1));
+		const int x0 = std::min((int)fx, size - 2);
+		const int z0 = std::min((int)fz, size - 2);
+		const double tx = fx - (double)x0;
+		const double tz = fz - (double)z0;
+		const int64_t r0 = (int64_t)z0 * size + x0;
+		const int64_t r1 = r0 + size;
+		const double a = (double)sp[r0] + ((double)sp[r0 + 1] - (double)sp[r0]) * tx;
+		const double b = (double)sp[r1] + ((double)sp[r1 + 1] - (double)sp[r1]) * tx;
+		return a + (b - a) * tz;
+	};
+
+	auto sample_wl = [&](double x, double z) -> double {
+		if (!has_level) {
+			return water_level_m;
+		}
+		const double fx = std::clamp(x / step_units + (double)size * 0.5, 0.0, (double)(size - 1));
+		const double fz = std::clamp(z / step_units + (double)size * 0.5, 0.0, (double)(size - 1));
+		const int x0 = std::min((int)fx, size - 2);
+		const int z0 = std::min((int)fz, size - 2);
+		double sum = 0.0;
+		double wsum = 0.0;
+		for (int k = 0; k < 4; ++k) {
+			const int px = x0 + (k & 1);
+			const int pz = z0 + (k >> 1);
+			const float lv = lp[(int64_t)pz * size + px];
+			if (std::isinf(lv)) {
+				continue;
+			}
+			const double w = std::max((1.0 - std::abs(fx - (double)px)) * (1.0 - std::abs(fz - (double)pz)), 1e-4);
+			sum += (double)lv * w;
+			wsum += w;
+		}
+		if (wsum <= 0.0) {
+			return water_level_m;
+		}
+		return std::max(water_level_m, sum / wsum);
+	};
+
+	const double half_e = step_units * 0.5;
+	parallel_for((int)n, [&](int i) {
+		const double x = (double)pp[i].x;
+		const double z = (double)pp[i].y;
+		uint8_t status = 1;
+		if (!shore_empty) {
+			if (ss != nullptr && sd != nullptr && shore_bounds.has_point(pp[i])) {
+				if (sd->at(pp[i]) >= 0) {
+					status = 2;
+				}
+			} else {
+				const double hy0 = sample_h(x, z);
+				if (sample_wl(x, z) - hy0 > 0.0) {
+					okp[i] = 0;
+					hp[i] = 0.0f;
+					return;
+				}
+			}
+		}
+		if (max_slope > 0.0 && step_units > 0.0) {
+			const double dx = sample_h(x + half_e, z) - sample_h(x - half_e, z);
+			const double dz = sample_h(x, z + half_e) - sample_h(x, z - half_e);
+			if (std::sqrt(dx * dx + dz * dz) / step_units > max_slope) {
+				okp[i] = 0;
+				hp[i] = 0.0f;
+				return;
+			}
+		}
+		const double hy = sample_h(x, z);
+		const double asl = hy / y_scale + datum_m;
+		if (asl > treeline_m) {
+			okp[i] = 0;
+			hp[i] = 0.0f;
+			return;
+		}
+		okp[i] = status;
+		hp[i] = (float)hy;
+	});
+	Dictionary out;
+	out["ok"] = ok;
+	out["heights"] = heights;
+	return out;
+}
+
 void CanopyKernels::_bind_methods() {
 	ClassDB::bind_static_method("CanopyKernels",
 			D_METHOD("probes", "cells", "dists", "steps", "drapes", "lat", "lon", "dark", "min_green", "cell_m",
@@ -413,6 +539,11 @@ void CanopyKernels::_bind_methods() {
 			D_METHOD("tree_assign", "pos", "spi", "sector", "rows", "names", "eye", "full_u", "mid_u", "budget",
 					"cap", "sectors"),
 			&CanopyKernels::tree_assign);
+	ClassDB::bind_static_method("CanopyKernels",
+			D_METHOD("eval_tree_ground", "pts", "surface", "level", "size", "step_units", "water_level_m",
+					"datum_m", "y_scale", "treeline_m", "max_slope", "shore_sampler", "shore_bounds",
+					"shore_domains", "shore_empty"),
+			&CanopyKernels::eval_tree_ground);
 }
 
 } // namespace godot

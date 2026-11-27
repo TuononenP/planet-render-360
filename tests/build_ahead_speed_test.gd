@@ -21,6 +21,9 @@ func _init() -> void:
 	_test_postpass_gate_preempt()
 	_test_satellite_tile_lru()
 	_test_far_terrain_grid_parity()
+	_test_eval_tree_ground_parity()
+	_test_settlement_landuse_parity()
+	_test_edge_blur_parity()
 	if _fails.is_empty():
 		print("BUILD AHEAD SPEED TEST OK")
 		quit(0)
@@ -313,3 +316,82 @@ func _test_far_terrain_grid_parity() -> void:
 			break
 	m_script.free()
 	m_native.free()
+
+func _test_eval_tree_ground_parity() -> void:
+	if not ClassDB.class_exists("CanopyKernels") or not ClassDB.class_has_method("CanopyKernels", "eval_tree_ground"):
+		print("CanopyKernels.eval_tree_ground not loaded; skipping parity check")
+		return
+	var data := LocationData.new()
+	data.latitude = 60.17
+	data.longitude = 24.94
+	data.grid_size = 16
+	data.heights = PackedFloat32Array()
+	data.heights.resize(256)
+	for z in 16:
+		for x in 16:
+			data.heights[z * 16 + x] = float(x) * 3.0 + float(z) * 0.5
+	data.water_level = 5.0
+	var ground := GroundTruth.new(data)
+	var pts := PackedVector2Array([Vector2(-100, -100), Vector2(0, 0), Vector2(200, 150), Vector2(-300, 400)])
+	var res := VegetationBuilder.eval_ground_batch(pts, ground, 500.0, 1.25)
+	var ok: PackedByteArray = res["ok"]
+	var hs: PackedFloat32Array = res["heights"]
+	_check(ok.size() == pts.size() and hs.size() == pts.size(), "eval_tree_ground array sizes")
+	for i in pts.size():
+		var p := pts[i]
+		var dry := ground.water_at(p.x, p.y) <= 0.0
+		var flat := ground.slope_at(p.x, p.y) <= 1.25
+		var hy := ground.height_at_world(p.x, p.y)
+		var below_tl := ground.asl_y(hy) <= 500.0
+		var want_ok := dry and flat and below_tl
+		_check((ok[i] != 0) == want_ok, "eval_tree_ground status mismatch at %d" % i)
+		if want_ok:
+			_check(absf(hs[i] - hy) < 1e-3, "eval_tree_ground height mismatch at %d: %s vs %s" % [i, hs[i], hy])
+
+func _test_settlement_landuse_parity() -> void:
+	if not ClassDB.class_exists("CityKernels") or not ClassDB.class_has_method("CityKernels", "settlement_landuse"):
+		print("CityKernels.settlement_landuse not loaded; skipping parity check")
+		return
+	var data := LocationData.new()
+	data.origin_m = Vector2(37.5, 62.0)
+	data.far_landuse = [
+		{"class": "residential", "points": PackedVector2Array([
+			Vector2(-600, -600), Vector2(600, -600), Vector2(600, 600), Vector2(-600, 600)]),
+			"holes": [PackedVector2Array([
+				Vector2(-200, -200), Vector2(200, -200), Vector2(200, 200), Vector2(-200, 200)])]},
+		{"class": "industrial", "points": PackedVector2Array([
+			Vector2(1000, -400), Vector2(1800, -400), Vector2(1800, 400), Vector2(1000, 400)]),
+			"holes": []},
+	]
+	var was := SettlementMap._native
+	SettlementMap._native = false
+	var m_script := SettlementMap._build(data)
+	SettlementMap._native = true
+	var m_native := SettlementMap._build(data)
+	SettlementMap._native = was
+	_check(m_script.score == m_native.score, "settlement_landuse score parity")
+	_check(m_script.cls == m_native.cls, "settlement_landuse cls parity")
+
+func _test_edge_blur_parity() -> void:
+	if not ClassDB.class_exists("GridFilters") or not ClassDB.class_has_method("GridFilters", "edge_blur"):
+		print("GridFilters.edge_blur not loaded; skipping parity check")
+		return
+	var size := 16
+	var src := PackedFloat32Array()
+	src.resize(size * size)
+	for i in size * size:
+		src[i] = sin(float(i) * 0.37) * 10.0 + (20.0 if (i % size) > 8 else 0.0)
+	var dst_script := PackedFloat32Array()
+	dst_script.resize(size * size)
+	var dst_native := PackedFloat32Array()
+	dst_native.resize(size * size)
+	var was := BareEarth._native
+	BareEarth._native = false
+	GroundTruth._blur_pass(src, dst_script, size)
+	BareEarth._native = true
+	GroundTruth._blur_pass(src, dst_native, size)
+	BareEarth._native = was
+	for i in size * size:
+		if absf(dst_script[i] - dst_native[i]) > 1e-4:
+			_fails.append("edge_blur mismatch at %d: %s vs %s" % [i, dst_script[i], dst_native[i]])
+			break

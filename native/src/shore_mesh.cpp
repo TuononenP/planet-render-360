@@ -1,4 +1,5 @@
 #include "shore_mesh.h"
+#include "parallel.h"
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -96,6 +97,49 @@ struct IHash {
 		return h;
 	}
 };
+template<class K, class V, class H>
+struct FlatMap {
+	struct Slot { K key; V val; bool used = false; };
+	std::vector<Slot> slots;
+	size_t mask = 0;
+	size_t count = 0;
+	explicit FlatMap(size_t expected = 64) {
+		size_t cap = 64;
+		while (cap < expected * 2) cap <<= 1;
+		slots.resize(cap);
+		mask = cap - 1;
+	}
+	void grow() {
+		std::vector<Slot> old = std::move(slots);
+		const size_t cap = old.size() * 2;
+		slots.assign(cap, Slot{});
+		mask = cap - 1;
+		for (const Slot &s : old) {
+			if (!s.used) continue;
+			size_t idx = H{}(s.key) & mask;
+			while (slots[idx].used) idx = (idx + 1) & mask;
+			slots[idx] = s;
+		}
+	}
+	V *find(const K &k) {
+		size_t idx = H{}(k) & mask;
+		while (slots[idx].used) {
+			if (slots[idx].key == k) return &slots[idx].val;
+			idx = (idx + 1) & mask;
+		}
+		return nullptr;
+	}
+	void insert(const K &k, const V &v) {
+		if ((count + 1) * 10 >= slots.size() * 7) grow();
+		size_t idx = H{}(k) & mask;
+		while (slots[idx].used) {
+			if (slots[idx].key == k) { slots[idx].val = v; return; }
+			idx = (idx + 1) & mask;
+		}
+		slots[idx] = {k, v, true};
+		++count;
+	}
+};
 }
 
 Dictionary ShoreMesh::stitch(const Dictionary &input, int size, double step, double origin, Object *abort) {
@@ -173,59 +217,102 @@ Array ShoreMesh::surface(const Array &source, const Dictionary &input, int size,
 	const PackedInt32Array src_i = source[Mesh::ARRAY_INDEX];
 	const PackedFloat32Array src_t = source[Mesh::ARRAY_TANGENT];
 	const auto bodies = read_bodies(p_bodies);
+	const auto patches = read_patches(input);
+	size_t patch_verts = 0;
+	for (const Patch &p : patches) patch_verts += (size_t)p.points.size();
+	const size_t est_verts = (size_t)src_v.size() + patch_verts / 2;
 	std::vector<Vector3> vertices, normals;
 	std::vector<Color> colors;
 	std::vector<Vector2> uv, uv2;
 	std::vector<float> tangents;
 	std::vector<int32_t> indices, old(src_v.size(), -1);
-	std::unordered_map<Vector4, int, VHash> welded;
-	std::unordered_map<Vector3i, double, IHash> wetness;
+	vertices.reserve(est_verts);
+	normals.reserve(est_verts);
+	colors.reserve(est_verts);
+	uv.reserve(est_verts);
+	uv2.reserve(est_verts);
+	tangents.reserve(est_verts * 4);
+	indices.reserve((size_t)src_i.size() + patch_verts);
+	FlatMap<Vector4, int, VHash> welded(std::max<size_t>(est_verts, 64));
 	auto emit = [&](Vector3 p, Vector3 normal, Color color, Vector2 tex, Vector2 bank, const float *tangent) {
 		const Vector4 key(p.x, p.y, p.z, bank.y);
-		const auto found = welded.find(key);
-		int id;
-		if (found != welded.end()) { id = found->second; normals[id] += normal; }
-		else {
-			id = (int)vertices.size(); welded[key] = id;
-			vertices.push_back(p); normals.push_back(normal); colors.push_back(color); uv.push_back(tex); uv2.push_back(bank);
-			tangents.insert(tangents.end(), tangent, tangent + 4);
+		if (int *found = welded.find(key)) {
+			const int id = *found;
+			normals[id] += normal;
+			indices.push_back(id);
+			return id;
 		}
+		const int id = (int)vertices.size();
+		welded.insert(key, id);
+		vertices.push_back(p); normals.push_back(normal); colors.push_back(color); uv.push_back(tex); uv2.push_back(bank);
+		tangents.insert(tangents.end(), tangent, tangent + 4);
 		indices.push_back(id);
 		return id;
 	};
+	const Vector3 *svp = src_v.ptr(), *snp = src_n.ptr();
+	const Color *scp = src_c.ptr();
+	const Vector2 *suvp = src_uv.ptr(), *suv2p = src_uv2.ptr();
+	const int32_t *sip = src_i.ptr();
+	const float *stp = src_t.ptr();
 	for (int64_t i = 0; i < src_i.size(); ++i) {
 		if ((i & 4095) == 0 && stopped(abort)) return Array();
-		const int id = src_i[i];
-		if (old[id] < 0) old[id] = emit(src_v[id], src_n[id], src_c[id], src_uv[id], src_uv2[id], src_t.ptr() + id * 4);
+		const int id = sip[i];
+		if (old[id] < 0) old[id] = emit(svp[id], snp[id], scp[id], suvp[id], suv2p[id], stp + id * 4);
 		else indices.push_back(old[id]);
 	}
-	const float tangent[] = {1, 0, 0, 1};
-	for (const Patch &patch : read_patches(input)) {
-		if (stopped(abort)) return Array();
+	struct PatchVert {
+		Vector3 p, normal;
+		Color color;
+		Vector2 tex, bank;
+	};
+	std::vector<std::vector<PatchVert>> computed(patches.size());
+	const ShoreSampler *ss = sampler.is_valid() ? sampler.ptr() : nullptr;
+	parallel_for((int)patches.size(), [&](int pi) {
+		const Patch &patch = patches[(size_t)pi];
+		const int64_t npts = patch.points.size();
+		if (npts < 3) return;
+		std::vector<PatchVert> &out_p = computed[(size_t)pi];
+		out_p.reserve((size_t)npts);
 		const int base = patch.key.y * size + patch.key.x;
-		for (int64_t i = 0; i + 2 < patch.points.size(); i += 3) {
-			Vector3 normal = (patch.points[i + 2] - patch.points[i]).cross(patch.points[i + 1] - patch.points[i]).normalized();
+		const Vector3 *pp = patch.points.ptr();
+		const int32_t *op = patch.owners.ptr();
+		const uint8_t *hp = patch.hard.ptr();
+		const uint8_t *pav = patch.paving.ptr();
+		FlatMap<Vector3i, double, IHash> local_wet(64);
+		for (int64_t i = 0; i + 2 < npts; i += 3) {
+			Vector3 normal = (pp[i + 2] - pp[i]).cross(pp[i + 1] - pp[i]).normalized();
 			if (normal.y < 0) normal = -normal;
-			const int owner = patch.owners[i / 3];
+			const int tri = (int)(i / 3);
+			const int owner = op[tri];
+			const bool need_wet = owner < 0 && !hp[tri] && ss != nullptr;
+			const double pav_v = pav[tri];
 			for (int j = 0; j < 3; ++j) {
-				const Vector3 p = patch.points[i + j]; const Vector2 xz(p.x, p.z);
+				const Vector3 p = pp[i + j];
+				const Vector2 xz(p.x, p.z);
 				Vector2 f = ((xz - Vector2(origin, origin)) / (real_t)step - Vector2(patch.key.x, patch.key.y)).clamp(Vector2(), Vector2(1, 1));
-				const Color c = src_c[base].lerp(src_c[base + 1], f.x).lerp(src_c[base + size].lerp(src_c[base + size + 1], f.x), f.y);
-				const Vector2 tex = src_uv[base].lerp(src_uv[base + 1], f.x).lerp(src_uv[base + size].lerp(src_uv[base + size + 1], f.x), f.y);
-				const double level = owner >= 0 ? bodies[owner].at(xz) : src_uv2[base].x;
-				double bank = patch.paving[i / 3];
-				if (owner < 0 && !patch.hard[i / 3] && sampler.is_valid()) {
+				const Color c = scp[base].lerp(scp[base + 1], f.x).lerp(scp[base + size].lerp(scp[base + size + 1], f.x), f.y);
+				const Vector2 tex = suvp[base].lerp(suvp[base + 1], f.x).lerp(suvp[base + size].lerp(suvp[base + size + 1], f.x), f.y);
+				const double level = owner >= 0 ? bodies[owner].at(xz) : suv2p[base].x;
+				double bank = pav_v;
+				if (need_wet) {
 					const Vector3i key((int)Math::round((double)p.x * 100), (int)Math::round((double)p.z * 100), 0);
-					const auto cached = wetness.find(key);
-					if (cached != wetness.end()) bank = cached->second;
-					else {
-						const Vector4 near = sampler->nearest_bank(xz, 2);
+					if (double *cached = local_wet.find(key)) {
+						bank = *cached;
+					} else {
+						const Vector4 near = ss->nearest_bank(xz, 2);
 						if (near.x >= 0) bank = -std::clamp(1.0 - (double)near.w / 1.5, 0.0, 1.0);
-						wetness[key] = bank;
+						local_wet.insert(key, bank);
 					}
 				}
-				emit(p, normal, c, tex, Vector2(level, bank), tangent);
+				out_p.push_back({p, normal, c, tex, Vector2(level, bank)});
 			}
+		}
+	});
+	const float tangent[] = {1, 0, 0, 1};
+	for (size_t pi = 0; pi < computed.size(); ++pi) {
+		if ((pi & 63) == 0 && stopped(abort)) return Array();
+		for (const PatchVert &pv : computed[pi]) {
+			emit(pv.p, pv.normal, pv.color, pv.tex, pv.bank, tangent);
 		}
 	}
 	for (auto &n : normals) n.normalize();
@@ -245,17 +332,16 @@ Array ShoreMesh::water(const Dictionary &patches, int size, double step, double 
 		std::vector<Color> colors;
 		std::vector<Vector2> flow;
 		std::vector<int32_t> indices;
-		std::unordered_map<Vector3i, int, IHash> welded;
+		FlatMap<Vector3i, int, IHash> welded{4096};
 	};
 	Batch batches[2];
 	auto append = [&](int owner, Vector2 p) {
 		const Body &body = bodies[owner]; Batch &batch = batches[body.still ? 1 : 0];
 		const Vector3i key((int)Math::round((double)p.x * 100), (int)Math::round((double)p.y * 100), owner);
-		const auto found = batch.welded.find(key);
 		int id;
-		if (found != batch.welded.end()) id = found->second;
+		if (int *found = batch.welded.find(key)) id = *found;
 		else {
-			id = (int)batch.vertices.size(); batch.welded[key] = id;
+			id = (int)batch.vertices.size(); batch.welded.insert(key, id);
 			const Vector2 f = ((p - Vector2(origin, origin)) / (real_t)step).clamp(Vector2(), Vector2(size - 1, size - 1));
 			const int ix = std::min((int)f.x, size - 2), iz = std::min((int)f.y, size - 2), k = iz * size + ix;
 			const double d = Math::lerp(Math::lerp((double)distance[k], (double)distance[k + 1], (double)f.x - ix),

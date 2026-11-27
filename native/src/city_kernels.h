@@ -23,6 +23,10 @@ public:
 	static Dictionary settlement_features(const Array &infos, int n, int half, const Vector2 &shift);
 	static Dictionary settlement_finish(const Dictionary &features, const Dictionary &l0,
 			const Dictionary &g0, int n);
+	static Dictionary settlement_landuse(const Array &polys, int n, int half, const Vector2 &shift,
+			double cell_m, double radius_m, const PackedByteArray &blocked,
+			const PackedFloat32Array &score_in, const PackedByteArray &cls_in,
+			const Dictionary &osm_scores);
 };
 
 } // namespace godot

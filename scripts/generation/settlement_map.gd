@@ -435,6 +435,12 @@ static func _median(a: Array) -> float:
 ## Rasterises the landuse polygons; returns the per-cell "inside OSM
 ## landuse" mask.
 func _from_landuse(data: LocationData) -> PackedByteArray:
+	if _native and ClassDB.class_has_method("CityKernels", "settlement_landuse"):
+		var res: Dictionary = ClassDB.class_call_static("CityKernels", "settlement_landuse",
+			data.far_landuse, n, half, shift, CELL_M, RADIUS_M, blocked, score, cls, OSM_SCORE)
+		score = res["score"]
+		cls = res["cls"]
+		return res["in_osm"]
 	var in_osm := PackedByteArray()
 	in_osm.resize(n * n)
 	for poly in data.far_landuse:

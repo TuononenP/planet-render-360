@@ -64,16 +64,22 @@ static func add(plan: Dictionary, data: LocationData, ground: GroundTruth,
 		var pts: PackedVector2Array = scanned[0]
 		var vals: PackedInt32Array = scanned[1]
 		var flgs: PackedByteArray = scanned[2]
+		var bg := VegetationBuilder.eval_ground_batch(pts, ground, float(ctx["treeline"]), 0.0)
+		var bg_ok: PackedByteArray = bg.get("ok", PackedByteArray())
+		var bg_h: PackedFloat32Array = bg.get("heights", PackedFloat32Array())
+		var has_bg := bg_ok.size() == pts.size()
+		var spec_h: Dictionary = ctx.get("spec_h", {})
 		var sl: Array = ctx.get("sightline", [])
 		for i in pts.size():
 			if abort != null and abort.requested:
 				return added
 			if (plan["pos"] as Array).size() >= limit:
 				return added
+			if has_bg and bg_ok[i] == 0:
+				continue
 			var x := pts[i].x
 			var z := pts[i].y
 			if VegetationBuilder.in_sanam_luang(x, z, ctx, true) \
-					or ground.water_at(x, z) > 0.0 \
 					or LandmarkSites.tree_cleared(Vector2(x, z), ctx["tree_clears"]) \
 					or (mask.surface != null and mask.surface.hard_at(x, z, 0.0, GroundSurface.NO_TREES)):
 				continue
@@ -84,9 +90,17 @@ static func add(plan: Dictionary, data: LocationData, ground: GroundTruth,
 				var t := clampf((pv - a).dot(b - a) / maxf((b - a).length_squared(), 1.0), 0.0, 1.0)
 				if pv.distance_to(a.lerp(b, t)) < lerpf(float(sl[2]), float(sl[3]), t):
 					continue
-			var hy := ground.height_at_world(x, z)
-			if ground.asl_y(hy) > float(ctx["treeline"]):
-				continue
+			var hy := 0.0
+			if has_bg:
+				if bg_ok[i] == 2 and ground.water_at(x, z) > 0.0:
+					continue
+				hy = bg_h[i]
+			else:
+				if ground.water_at(x, z) > 0.0:
+					continue
+				hy = ground.height_at_world(x, z)
+				if ground.asl_y(hy) > float(ctx["treeline"]):
+					continue
 			var jitter := 1.0
 			if bool(ctx.get("zone", false)):
 				var keep := float(VegetationBuilder.zone_rule(x, z, ctx).get("tree_keep", 1.0))
@@ -98,7 +112,13 @@ static func add(plan: Dictionary, data: LocationData, ground: GroundTruth,
 			var pick := VegetationBuilder._species_at(x, z, "park" if in_park else "forest", ground, ctx, "", "", hy)
 			var species := str(pick[0])
 			var measured := float(vals[i]) if measured_canopy else 12.0
-			var size := clampf(measured / float(TreeSpecies.spec(species).get("h", 15.0)), 0.2, 2.5)
+			var sh: float
+			if spec_h.has(species):
+				sh = float(spec_h[species])
+			else:
+				sh = float(TreeSpecies.spec(species).get("h", 15.0))
+				spec_h[species] = sh
+			var size := clampf(measured / sh, 0.2, 2.5)
 			if jitter != 1.0:
 				size = clampf((size if measured_canopy else 1.0) * jitter, 0.2, 2.5)
 			VegetationBuilder._add(plan, x, z, ground, species, size, 1.0, false, hy)

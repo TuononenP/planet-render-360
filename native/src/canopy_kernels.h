@@ -2,11 +2,14 @@
 
 #include <godot_cpp/classes/fast_noise_lite.hpp>
 #include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/rect2.hpp>
+#include "shore_kernels.h"
 
 namespace godot {
 
@@ -54,6 +57,15 @@ public:
 			const PackedByteArray &sector, const PackedFloat32Array &rows,
 			const PackedStringArray &names, const Vector2 &eye, double full_u, double mid_u,
 			int64_t budget, int64_t cap, int sectors);
+
+	// Batch ground evaluation for VegetationBuilder / CanopyVegetation candidates:
+	// checks water, optional slope, height, and treeline in parallel.
+	// Returns {"ok": PackedByteArray (0=reject, 1=dry, 2=check_water), "heights": PackedFloat32Array}.
+	static Dictionary eval_tree_ground(const PackedVector2Array &pts, const PackedFloat32Array &surface,
+			const PackedFloat32Array &level, int size, double step_units, double water_level_m,
+			double datum_m, double y_scale, double treeline_m, double max_slope,
+			const Ref<ShoreSampler> &shore_sampler, const Rect2 &shore_bounds,
+			const Ref<ShoreDomainIndex> &shore_domains, bool shore_empty);
 };
 
 } // namespace godot
