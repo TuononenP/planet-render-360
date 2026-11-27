@@ -8,8 +8,8 @@ extends SceneTree
 ## - Phase 2: shallow-water Beer-Lambert bed/caustics + sun glitter keeping
 ##   opaque SSR, vessel wakes/collars, 3-slice parallax HG clouds, valley mist.
 ## - Phase 3: dynamic hero street-lamp shadows + halos, moving vehicle
-##   headlights/taillights, unified wind gusts + wet-leaf sheen, ambient
-##   birds and winter chimney smoke.
+##   headlights/taillights, unified wind gusts + wet-leaf sheen, and winter
+##   chimney smoke.
 
 func _init() -> void:
 	_run()
@@ -194,7 +194,7 @@ func _run() -> void:
 	if not ("climate_wetness" in GrassCarpet.SHADER) or not ("climate_rain" in GrassCarpet.SHADER):
 		failures.append("GrassCarpet.SHADER should respond to rain gusts and wetness sheen")
 
-	# --- Phase 3: Ambient birds and winter chimney smoke ---
+	# --- Phase 3: Winter chimney smoke ---
 	var aroot := Node3D.new()
 	var adata := _flat(RenderSettings.Preset.ULTRA)
 	adata.season = LocationData.Season.WINTER
@@ -207,25 +207,17 @@ func _run() -> void:
 	rig.set_time(12.0)
 	rig.set_weather(0, 20.0)
 	AmbientLife.sync(aroot, adata, aground, rig, RenderSettings.Preset.ULTRA)
-	var birds := aroot.get_node_or_null("AmbientBirds") as MultiMeshInstance3D
 	var smoke := aroot.get_node_or_null("ChimneySmoke") as MultiMeshInstance3D
-	if birds == null or not birds.visible:
-		failures.append("clear daytime High/Ultra should show AmbientBirds")
 	if smoke == null or not smoke.visible:
 		failures.append("winter High/Ultra with chimneys should show ChimneySmoke")
-	rig.set_time(0.0)
-	AmbientLife.sync(aroot, adata, aground, rig, RenderSettings.Preset.ULTRA)
-	if birds.visible:
-		failures.append("night should hide AmbientBirds")
+	if aroot.get_node_or_null("AmbientBirds") != null:
+		failures.append("AmbientLife should not create AmbientBirds")
 	adata.season = LocationData.Season.SUMMER
 	rig.set_season(LocationData.Season.SUMMER)
 	rig.set_snow_ground(false)
 	AmbientLife.sync(aroot, adata, aground, rig, RenderSettings.Preset.ULTRA)
 	if smoke.visible:
 		failures.append("warm summer should hide ChimneySmoke")
-	if not ("world_vertex_coords" in AmbientLife.BIRD_CODE) or not ("dir_sign" in AmbientLife.BIRD_CODE) \
-			or not ("ALPHA = alpha_fade" in AmbientLife.BIRD_CODE):
-		failures.append("AmbientLife.BIRD_CODE should use world_vertex_coords, dir_sign heading, and ALPHA blend")
 	if not ("world_vertex_coords" in AmbientLife.SMOKE_CODE) or "inverse(MODEL_MATRIX)" in AmbientLife.SMOKE_CODE:
 		failures.append("AmbientLife.SMOKE_CODE should billboard via world_vertex_coords without inverse(MODEL_MATRIX)")
 	aroot.free()

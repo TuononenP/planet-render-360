@@ -113,9 +113,7 @@ static func release_all() -> void:
 	StreetLights._halo_mesh = null
 	Icicles._mesh = null
 	Icicles._mat = null
-	AmbientLife._bird_mat = null
 	AmbientLife._smoke_mat = null
-	AmbientLife._bird_geo = null
 	AmbientLife._smoke_quad = null
 	# UI / non-builder caches (PlaceThumb, MapPack, GodrayShader) are cleared
 	# from main.gd on exit so StaticCaches stays independent of SOURCE_SKIP.
