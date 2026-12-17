@@ -99,14 +99,30 @@ func _test_far_kernels() -> void:
 	if not ClassDB.class_exists("FarKernels"):
 		print("FarKernels not loaded; skipping native kernel checks")
 		return
-	var idx_skirt: PackedInt32Array = ClassDB.class_call_static("FarKernels", "band_indices", 4, 8, true)
-	_check(idx_skirt.size() == (3 * 8 + 8) * 6, "band_indices with skirt has exact length")
-	var idx_no: PackedInt32Array = ClassDB.class_call_static("FarKernels", "band_indices", 4, 8, false)
-	_check(idx_no.size() == 3 * 8 * 6, "band_indices without skirt has exact length")
+	# Per-method guards, like FarTerrainBuilder: a stale native library that
+	# registers FarKernels without a newer method must skip, not script-error
+	# on the typed assignment (which aborts the sub-test, prints PASS with
+	# exit 0, and fails run_tests.sh on the SCRIPT ERROR in the log).
+	if ClassDB.class_has_method("FarKernels", "band_indices"):
+		var idx_skirt: PackedInt32Array = ClassDB.class_call_static("FarKernels", "band_indices", 4, 8, true)
+		_check(idx_skirt.size() == (3 * 8 + 8) * 6, "band_indices with skirt has exact length")
+		var idx_no: PackedInt32Array = ClassDB.class_call_static("FarKernels", "band_indices", 4, 8, false)
+		_check(idx_no.size() == 3 * 8 * 6, "band_indices without skirt has exact length")
+	else:
+		print("FarKernels.band_indices not loaded; skipping band_indices checks")
+	if not ClassDB.class_has_method("FarKernels", "band_drape_uvs"):
+		print("FarKernels.band_drape_uvs not loaded; skipping band_drape_uvs checks")
+		return
 	var verts := PackedVector3Array([Vector3(100, 0, -200), Vector3(-50, 10, 300)])
 	var fine := {"zoom": 13, "origin_px": Vector2(1000.0, 2000.0), "size_px": Vector2i(512, 512)}
 	var uv_res: Array = ClassDB.class_call_static("FarKernels", "band_drape_uvs", verts,
 		{"lat": 60.17, "lon": 24.94, "m2u": 1.0}, fine, {})
+	_check(uv_res.size() >= 1 and uv_res[0] is PackedVector2Array
+			and (uv_res[0] as PackedVector2Array).size() == verts.size(),
+		"band_drape_uvs returns one UV per vertex")
+	if uv_res.is_empty() or not (uv_res[0] is PackedVector2Array) \
+			or (uv_res[0] as PackedVector2Array).size() != verts.size():
+		return
 	var data := LocationData.new()
 	data.latitude = 60.17
 	data.longitude = 24.94
@@ -145,8 +161,8 @@ func _test_coastal_terrain_mesh() -> void:
 	data.satellite_source = {"source_zoom": 17, "source_span": 3}
 	var ground := GroundTruth.new(data)
 	_check(ground.shoreline != null and ground.shoreline.ready, "coastal fixture built ready shoreline")
-	if ClassDB.class_exists("FarKernels"):
-		_check(ground.shoreline.domains != null and ground.shoreline.domains.native != null,
+	if ClassDB.class_exists("ShoreDomainIndex"):
+		_check(ground.shoreline != null and ground.shoreline.domains != null and ground.shoreline.domains.native != null,
 			"ShoreDomains exposes native ShoreDomainIndex")
 	var terrain := TerrainBuilder._terrain_mesh(data, ground)
 	_check(terrain != null and terrain.name == "Terrain" and terrain.mesh != null,
@@ -196,7 +212,8 @@ func _test_governor_pause_down() -> void:
 	vp.free()
 
 func _test_impostor_rasterize_parity() -> void:
-	if not ClassDB.class_exists(&"FarKernels"):
+	if not ClassDB.class_exists(&"FarKernels") \
+			or not ClassDB.class_has_method("FarKernels", "rasterize_impostor_views"):
 		return
 	var verts := PackedVector3Array([
 		Vector3(-4, 0, -2), Vector3(4, 0, -2), Vector3(0, 12, 0),
@@ -212,12 +229,17 @@ func _test_impostor_rasterize_parity() -> void:
 	var native_views: Array = ClassDB.class_call_static("FarKernels", "rasterize_impostor_views",
 		batches, center, 12.4, 12.8, 8.4, 4.4, key_dir, 64)
 	_check(native_views.size() == 4, "FarKernels.rasterize_impostor_views returns 4 views")
+	if native_views.size() != 4:
+		return
 	var normals: Array[Vector3] = [
 		Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
 	var rights: Array[Vector3] = [
 		Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1)]
 	var widths: Array[float] = [8.4, 4.4, 8.4, 4.4]
 	for vi in 4:
+		_check(native_views[vi] is PackedByteArray, "impostor view %d is a byte array" % vi)
+		if not (native_views[vi] is PackedByteArray):
+			continue
 		var nv: PackedByteArray = native_views[vi]
 		var non_zero := 0
 		for p in range(3, nv.size(), 4):
@@ -225,10 +247,17 @@ func _test_impostor_rasterize_parity() -> void:
 				non_zero += 1
 		_check(non_zero > 200, "impostor view %d has solid silhouette (%d px)" % [vi, non_zero])
 		# Also verify full-size bake matches GDScript _rasterize_view closely.
-	var full_nv: PackedByteArray = ClassDB.class_call_static("FarKernels", "rasterize_impostor_views",
-		batches, center, 12.4, 12.8, 8.4, 4.4, key_dir, LandmarkImpostor.SIZE)[0]
+	var full_views: Array = ClassDB.class_call_static("FarKernels", "rasterize_impostor_views",
+		batches, center, 12.4, 12.8, 8.4, 4.4, key_dir, LandmarkImpostor.SIZE)
 	var full_gd := LandmarkImpostor._rasterize_view(
 		batches, center, 12.4, 12.8, normals[0], rights[0], widths[0] * 0.5, key_dir)
+	_check(not full_views.is_empty() and full_views[0] is PackedByteArray
+			and (full_views[0] as PackedByteArray).size() == full_gd.size(),
+		"native impostor view matches GDScript size")
+	if full_views.is_empty() or not (full_views[0] is PackedByteArray) \
+			or (full_views[0] as PackedByteArray).size() != full_gd.size():
+		return
+	var full_nv: PackedByteArray = full_views[0]
 	var diff_px := 0
 	for i in range(0, full_gd.size(), 4):
 		if absi(int(full_nv[i]) - int(full_gd[i])) > 1 or absi(int(full_nv[i + 3]) - int(full_gd[i + 3])) > 0:
