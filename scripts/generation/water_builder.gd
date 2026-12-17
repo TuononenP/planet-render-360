@@ -57,28 +57,8 @@ static func build_water(data: LocationData, ground: GroundTruth = null, abort: B
 		print("WaterBuilder: no OSM water for %s — rendering dry."
 			% data.place_name)
 		return root
-	var mat := real_water_material(data.quality_preset).duplicate() as ShaderMaterial
-	var sea := WaterSurface.sea_palette(data)
-	mat.set_shader_parameter("brackish", 1.0 if bool(sea["brackish"]) else 0.0)
-	mat.set_shader_parameter("temperate_sea", WaterSurface.temperate_sea(data))
-	mat.set_shader_parameter("sea_shallow", sea["shallow"])
-	mat.set_shader_parameter("sea_deep", sea["deep"])
-	mat.set_shader_parameter("harbour", 1.0 if bool(sea["harbour"]) else 0.0)
-	mat.set_shader_parameter("far_rough", sea["far_rough"])
-	if bool(sea["harbour"]):
-		mat.set_shader_parameter("wave_amp", 0.55)
-		mat.set_shader_parameter("near_rough", 0.18)
-		mat.set_shader_parameter("spec", 0.20)
-	var inland := WaterSurface.inland_palette(data)
-	if not inland.is_empty():
-		mat.set_shader_parameter("deep_color", inland["deep"])
-		mat.set_shader_parameter("shallow_color", inland["shallow"])
-		mat.set_shader_parameter("near_rough", float(inland["near_rough"]))
-		mat.set_shader_parameter("spec", float(inland["spec"]))
-		mat.set_shader_parameter("wave_amp", float(inland["wave_amp"]))
+	var mat := _sea_material(data, ground)
 	var wl := ground.water_level_m
-	if ground.shoreline != null and ground.shoreline.ready:
-		mat.set_shader_parameter("swell_lift", 0.0)
 	if coast:
 		_island_sea(root, data, ground, mat)
 	if ground.shoreline != null and ground.shoreline.ready:
@@ -157,6 +137,39 @@ static func _path_dist(p: Vector2, path: PackedVector2Array) -> float:
 ## Shared water material (T3.8 look v2 lives in WaterSurface).
 static func real_water_material(preset: int = RenderSettings.Preset.HIGH) -> ShaderMaterial:
 	return WaterSurface.material(preset)
+
+## The place's sea material: a fresh factory material with this place's
+## palette set (and recorded for clone_shader_material, which the
+## still-pool and shoreline-batch variants clone from). Building from
+## fresh_material instead of duplicate()ing the shared cached material
+## keeps lane copies off the RenderingServer (see MaterialLibrary).
+static func _sea_material(data: LocationData, ground: GroundTruth) -> ShaderMaterial:
+	var m := WaterSurface.fresh_material(data.quality_preset)
+	var params: Dictionary = m.get_meta(MaterialLibrary.SHADER_PARAMS_META, {})
+	var sea := WaterSurface.sea_palette(data)
+	params["brackish"] = 1.0 if bool(sea["brackish"]) else 0.0
+	params["temperate_sea"] = WaterSurface.temperate_sea(data)
+	params["sea_shallow"] = sea["shallow"]
+	params["sea_deep"] = sea["deep"]
+	params["harbour"] = 1.0 if bool(sea["harbour"]) else 0.0
+	params["far_rough"] = sea["far_rough"]
+	if bool(sea["harbour"]):
+		params["wave_amp"] = 0.55
+		params["near_rough"] = 0.18
+		params["spec"] = 0.20
+	var inland := WaterSurface.inland_palette(data)
+	if not inland.is_empty():
+		params["deep_color"] = inland["deep"]
+		params["shallow_color"] = inland["shallow"]
+		params["near_rough"] = float(inland["near_rough"])
+		params["spec"] = float(inland["spec"])
+		params["wave_amp"] = float(inland["wave_amp"])
+	if ground.shoreline != null and ground.shoreline.ready:
+		params["swell_lift"] = 0.0
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	m.set_meta(MaterialLibrary.SHADER_PARAMS_META, params)
+	return m
 
 ## Waterways that read as channels (width > 0 with a centreline);
 ## coastline (width 0) is a boundary and only triggers the sea plane.
@@ -341,7 +354,7 @@ static func _add_polygon_surface(root: Node3D, data: LocationData,
 	var level := body_level + _POLY_LIFT
 	var body_mat := mat
 	if bool(poly.get("still_pool", false)) and mat is ShaderMaterial:
-		body_mat = (mat as ShaderMaterial).duplicate() as ShaderMaterial
+		body_mat = MaterialLibrary.clone_shader_material(mat as ShaderMaterial)
 		(body_mat as ShaderMaterial).set_shader_parameter("wave_amp", 0.08)
 		(body_mat as ShaderMaterial).set_shader_parameter("near_rough", 0.08)
 		(body_mat as ShaderMaterial).set_shader_parameter("far_rough", 0.12)

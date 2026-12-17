@@ -305,24 +305,32 @@ static func from_standard(m: StandardMaterial3D) -> ShaderMaterial:
 	var s := ShaderMaterial.new()
 	s.shader = shader()
 	var set_name := str(m.get_meta(META))
-	s.set_shader_parameter("albedo_tex", m.albedo_texture)
-	s.set_shader_parameter("tint", m.albedo_color)
-	s.set_shader_parameter("normal_tex", m.normal_texture)
-	s.set_shader_parameter("has_rough_tex", m.roughness_texture != null)
+	# Recorded for MaterialLibrary.clone_shader_material (StockholmGlare
+	# clones these on build threads, where duplicate() would sync-read
+	# unset shader defaults off the RenderingServer).
+	var params := {
+		"albedo_tex": m.albedo_texture,
+		"tint": m.albedo_color,
+		"normal_tex": m.normal_texture,
+		"has_rough_tex": m.roughness_texture != null,
+		"roughness": m.roughness,
+		"metallic": m.metallic,
+		"uv_scale": m.uv1_scale.x,
+		"anti_tile": set_name in ANTI_TILE,
+	}
 	if m.roughness_texture != null:
-		s.set_shader_parameter("rough_tex", m.roughness_texture)
-	s.set_shader_parameter("roughness", m.roughness)
-	s.set_shader_parameter("metallic", m.metallic)
-	s.set_shader_parameter("uv_scale", m.uv1_scale.x)
-	s.set_shader_parameter("anti_tile", set_name in ANTI_TILE)
+		params["rough_tex"] = m.roughness_texture
 	var colour := Color(str(m.get_meta("landmark_hex", "#808080")))
 	var is_marble := bool(m.get_meta("landmark_marble", false))
 	var kind := Kind.BUILT if is_marble else kind_for(set_name, m.metallic)
-	s.set_shader_parameter("kind", kind)
+	params["kind"] = kind
 	# Gilding, polished metal and carved statuary marble stay bright.
 	var grime := 0.22 if is_marble else (0.3 if m.metallic > 0.6 else 1.0)
-	s.set_shader_parameter("grime", grime)
-	s.set_shader_parameter("runs", _runs(colour))
+	params["grime"] = grime
+	params["runs"] = _runs(colour)
+	for k in params:
+		s.set_shader_parameter(k, params[k])
+	s.set_meta(MaterialLibrary.SHADER_PARAMS_META, params)
 	s.set_meta(META, set_name)
 	return s
 

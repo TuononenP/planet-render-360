@@ -69,7 +69,7 @@ static func build(root: Node3D, model: ShorelineModel, material: ShaderMaterial,
 static func _batch_material(material: ShaderMaterial, index: int) -> ShaderMaterial:
 	if index == 0:
 		return material
-	var mat := material.duplicate() as ShaderMaterial
+	var mat := MaterialLibrary.clone_shader_material(material)
 	mat.set_shader_parameter("wave_amp", 0.08)
 	mat.set_shader_parameter("near_rough", 0.08)
 	mat.set_shader_parameter("far_rough", 0.12)

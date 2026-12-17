@@ -187,18 +187,34 @@ static var _mats: Dictionary = {}
 static func material(preset: int = RenderSettings.Preset.HIGH) -> ShaderMaterial:
 	preset = RenderSettings.clamp_preset(preset)
 	if not _mats.has(preset):
-		var sh := Shader.new()
-		sh.code = WaterShader.CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
-			.replace("// @CLOUD_SHADOW", TerrainGlsl.CLOUD_SHADOW_GLSL)
-		var m := ShaderMaterial.new()
-		m.shader = sh
-		m.set_shader_parameter("water_quality", preset)
-		m.set_shader_parameter("shore_m", SHORE_M)
-		_mats[preset] = m
+		_mats[preset] = fresh_material(preset)
 	var mat: ShaderMaterial = _mats[preset]
 	mat.set_shader_parameter("units_per_metre", WorldScale.metres_to_units())
 	mat.set_shader_parameter("wind", WaterShader.WIND)
 	return mat
+
+## A new, unshared water material with the factory parameters set (and
+## recorded for MaterialLibrary.clone_shader_material). The cached
+## material() above is shared, so per-place variants (WaterBuilder's
+## sea palette) build from this instead of duplicate() — a lane-side
+## duplicate() sync-reads unset shader defaults from the RenderingServer.
+static func fresh_material(preset: int = RenderSettings.Preset.HIGH) -> ShaderMaterial:
+	preset = RenderSettings.clamp_preset(preset)
+	var sh := Shader.new()
+	sh.code = WaterShader.CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
+		.replace("// @CLOUD_SHADOW", TerrainGlsl.CLOUD_SHADOW_GLSL)
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	var params := {
+		"water_quality": preset,
+		"shore_m": SHORE_M,
+		"units_per_metre": WorldScale.metres_to_units(),
+		"wind": WaterShader.WIND,
+	}
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	m.set_meta(MaterialLibrary.SHADER_PARAMS_META, params)
+	return m
 
 static func _commit(root: Node3D, verts: PackedVector3Array,
 		colors: PackedColorArray, indices: PackedInt32Array,

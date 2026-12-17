@@ -177,7 +177,9 @@ static func _riser_material(finish: String, tread: Material) -> Material:
 	var key := "riser_" + finish
 	if RoadBuilder._mats.has(key):
 		return RoadBuilder._mats[key] as Material
-	var m := tread.duplicate() as Material
+	# Fresh from the same factory as the tread (never duplicate(): a
+	# ShaderMaterial copy sync-reads unset defaults on this lane).
+	var m := RoadBuilder._make_material(finish)
 	if m is ShaderMaterial:
 		# Avoid get_shader_parameter() on worker threads (blocks on RenderingServer).
 		var t: Variant = m.get_meta("tint") if m.has_meta("tint") else (m as ShaderMaterial).get_shader_parameter("tint")

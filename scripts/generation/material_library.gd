@@ -170,6 +170,29 @@ static func _weather_tiles(img: Image) -> void:
 static func _set_tex(set_name: String, map_name: String) -> Texture2D:
 	return PbrTextures._set_tex(set_name, map_name)
 
+## Meta key holding the parameters a ShaderMaterial was built with (see
+## clone_shader_material). Factories that build lane-cloned materials
+## record every set_shader_parameter here.
+const SHADER_PARAMS_META := "shader_params"
+
+## A ShaderMaterial copy safe to make on a worker lane. duplicate()
+## copies every shader-parameter property, and unset ones resolve
+## through a synchronous RenderingServer default fetch — a lane parked
+## there waits for a render-pump flush that may never come (the pump
+## task can be captured by a shader-compile wait; see View360's warm).
+## Copies only the parameters recorded in SHADER_PARAMS_META, which the
+## cloning factories set alongside their set_shader_parameter calls.
+static func clone_shader_material(src: ShaderMaterial) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = src.shader
+	m.render_priority = src.render_priority
+	m.next_pass = src.next_pass
+	var params: Dictionary = src.get_meta(SHADER_PARAMS_META, {})
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	m.set_meta(SHADER_PARAMS_META, params.duplicate())
+	return m
+
 static func _calib_tint(mean: Color, target: Color) -> Color:
 	return PbrTextures._calib_tint(mean, target)
 

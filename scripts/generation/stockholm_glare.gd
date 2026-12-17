@@ -65,9 +65,14 @@ static func capped(m: Material, copies: Dictionary) -> Material:
 		out = _standard(m as StandardMaterial3D)
 	elif m is ShaderMaterial and m.has_meta(LandmarkShader.META):
 		var sm := m as ShaderMaterial
-		if sm.shader != null and sm.shader.code.contains("uniform vec2 glare") and float(sm.get_shader_parameter("metallic")) <= 0.1 \
-				and sm.get_shader_parameter("glare") != STONE:
-			var d := sm.duplicate() as ShaderMaterial
+		# Recorded factory parameters, not get_shader_parameter(): an unset
+		# parameter sync-reads its default off the RenderingServer, which
+		# parks build threads (see MaterialLibrary.clone_shader_material).
+		var params: Dictionary = sm.get_meta(MaterialLibrary.SHADER_PARAMS_META, {})
+		if sm.shader != null and sm.shader.code.contains("uniform vec2 glare") \
+				and float(params.get("metallic", 1.0)) <= 0.1 \
+				and params.get("glare") != STONE:
+			var d := MaterialLibrary.clone_shader_material(sm)
 			d.set_shader_parameter("glare", STONE)
 			out = d
 	copies[m] = out

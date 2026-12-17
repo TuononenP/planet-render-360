@@ -200,8 +200,13 @@ static func material() -> ShaderMaterial:
 	return _mat
 
 ## The paint of a crossing or stop line (RoadSurface.CROSSING_KINDS).
+## Built fresh with the base paint's parameters (_apply) instead of
+## duplicate()ing it: duplicate() sync-reads unset shader defaults from
+## the RenderingServer, which parks the roads lane (see MaterialLibrary).
 static func crossing_material(kind: float) -> ShaderMaterial:
-	var m := material().duplicate() as ShaderMaterial
+	var m := ShaderMaterial.new()
+	m.shader = material().shader
+	_apply(m)
 	# Lines, then crossings, then stop lines and glyphs: the order never
 	# depends on how the meshes happen to sort.
 	m.render_priority = -1 if kind >= float(RoadSurface.CROSSING_KINDS["solid"]) else -2
