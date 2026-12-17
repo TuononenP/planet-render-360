@@ -6,7 +6,9 @@ extends SceneTree
 ## won Godot's class registration and broke compilation of the live scripts.
 ## Snapshots live under non-.gd names so the importer never scans them; this
 ## test fails if any scanned .gd outside scripts/ declares a global class or
-## if two scanned files declare the same one.
+## if two scanned files declare the same one. Generated trees (.godot/ and
+## the gitignored android/ export scaffold, whose instrumented-test copies
+## declare engine classes) are not scanned.
 
 func _init() -> void:
 	_run()
@@ -50,7 +52,7 @@ func _collect(dir_path: String, declarations: Dictionary, failures: Array[String
 	while entry != "":
 		var full: String = dir_path.path_join(entry)
 		if dir.current_is_dir():
-			if entry != ".godot" and not full.ends_with("/.godot"):
+			if entry != ".godot" and not full.ends_with("/.godot") and full != "res://android":
 				_collect(full, declarations, failures)
 		elif entry.ends_with(".gd"):
 			var cls := _class_name_of(full)
