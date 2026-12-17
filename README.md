@@ -241,7 +241,7 @@ godot --headless --script tests/quality_governor_test.gd # FPS governor holds af
 godot --script tests/screenshot_test.gd         # capture UI screenshots (phone/tablet/desktop)
 godot --script tests/panorama_render_test.gd     # 360° photo projection: six coloured walls land where the viewer sees them (windowed)
 godot --script tests/world_cache_test.gd        # built-world cache: save, cached revisit, explicit budget utility (windowed)
-tools/check_class_size.sh                       # every class under scripts/ at or under 1000 lines
+tools/check_class_size.sh                       # every class under scripts/ at or under 1100 lines
 tools/run_tests.sh [name ...]                   # all headless tests (skips windowed and live-network ones); also runs on every pull request
 ```
 
@@ -268,7 +268,7 @@ planet-render-360/
 ├── scenes/
 │   ├── startup.tscn           Entry scene → scripts/startup.gd; splash while the main scene loads
 │   └── main.tscn              App root scene → scripts/main.gd
-├── scripts/                   GDScript app code (≤1000 lines per class)
+├── scripts/                   GDScript app code (≤1100 lines per class)
 │   ├── startup.gd             Splash screen and threaded main-scene loading
 │   ├── main.gd                Screen manager: Onboarding → MapPicker → Loading → View360 (+ History, Settings)
 │   ├── user_dir_migration.gd  First launch from the app's own user directory: brings the old data across
