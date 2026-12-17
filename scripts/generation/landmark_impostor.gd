@@ -364,8 +364,8 @@ static func bake(root: Node3D, _yaw_deg: float = 0.0) -> Dictionary:
 	var key := _content_key(batches) if view_cache_enabled else ""
 	var views: Array = _views_for(key) if view_cache_enabled else []
 	var rastered := views.is_empty()
-	if rastered and ClassDB.class_exists(&"FarKernels"):
-		var native_views: Array = FarKernels.rasterize_impostor_views(
+	if rastered and ClassDB.class_has_method("FarKernels", "rasterize_impostor_views"):
+		var native_views: Array = ClassDB.class_call_static("FarKernels", "rasterize_impostor_views",
 			batches, center, y1, span_y, wx, wz, key_dir, SIZE)
 		if native_views.size() == 4:
 			views = native_views
