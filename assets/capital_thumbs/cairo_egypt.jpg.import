@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/cairo_egypt.jpg-3956fab8f85c6f610290d6926687e
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/warsaw_poland.jpg-f2f8cc0f8eb7eca389e4533ef75
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

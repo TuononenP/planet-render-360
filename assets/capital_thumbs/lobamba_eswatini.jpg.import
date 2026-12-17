@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/lobamba_eswatini.jpg-a3056b28ffbae7c8f07a5f1e
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

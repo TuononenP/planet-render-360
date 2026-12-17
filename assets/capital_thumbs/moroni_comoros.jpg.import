@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/moroni_comoros.jpg-0c7375e90f01089f05c5ec3c88
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

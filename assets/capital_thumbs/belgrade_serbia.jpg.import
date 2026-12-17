@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/belgrade_serbia.jpg-e19db6185d5a5aa70115af9f4
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

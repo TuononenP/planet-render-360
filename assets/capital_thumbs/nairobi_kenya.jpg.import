@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/nairobi_kenya.jpg-b4e0772a36bace9ea49b8591efa
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

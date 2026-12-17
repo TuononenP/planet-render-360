@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/alofi_niue.jpg-698d46ec57f0b69b5bc3e3bb455f09
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

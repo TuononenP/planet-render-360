@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/stanley_falkland_islands.jpg-5dc425d2316bcd93
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

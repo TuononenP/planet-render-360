@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/gitega_burundi.jpg-539a4fbf7e27bee06cbb02925d
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

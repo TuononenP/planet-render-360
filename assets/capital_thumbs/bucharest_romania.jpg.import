@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/bucharest_romania.jpg-271a56b82e150c0ed34eeee
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/road_town_british_virgin_islands.jpg-4a852a29
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

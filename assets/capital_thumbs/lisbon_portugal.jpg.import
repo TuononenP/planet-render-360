@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/lisbon_portugal.jpg-791e5c3930a794b5c2812d60d
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

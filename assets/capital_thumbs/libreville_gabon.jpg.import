@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/libreville_gabon.jpg-b23d2ac18b0ef2f67c26f8c5
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

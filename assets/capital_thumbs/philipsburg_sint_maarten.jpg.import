@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/philipsburg_sint_maarten.jpg-ea45dbc47cf46b17
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

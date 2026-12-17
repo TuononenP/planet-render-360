@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/el_aaiun_western_sahara.jpg-36affdf8479d34b6e
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

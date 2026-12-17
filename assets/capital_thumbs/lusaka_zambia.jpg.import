@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/lusaka_zambia.jpg-a1a0e20facd1f100e571364c87b
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

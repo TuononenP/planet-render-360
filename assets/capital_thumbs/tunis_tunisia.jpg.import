@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/tunis_tunisia.jpg-d4553b8f0e419fb4692903fe17e
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

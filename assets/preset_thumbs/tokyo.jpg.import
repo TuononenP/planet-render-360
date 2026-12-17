@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/tokyo.jpg-66df12f3feb10fcf4b140c429c0a3fce.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

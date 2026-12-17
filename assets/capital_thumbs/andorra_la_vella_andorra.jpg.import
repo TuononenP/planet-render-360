@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/andorra_la_vella_andorra.jpg-3d0314eb5a2a6c7e
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

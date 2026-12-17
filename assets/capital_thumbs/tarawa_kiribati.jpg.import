@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/tarawa_kiribati.jpg-9ec13b4c45d6f9b1db0dbafcc
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

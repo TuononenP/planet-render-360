@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/bratislava_slovakia.jpg-2405372da0efc1f4ef1f8
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/nuku_alofa_tonga.jpg-5b817de6bbbf3b37042d2cae
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

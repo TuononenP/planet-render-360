@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/asuncion_paraguay.jpg-c8e20c6ed5843db28a05b13
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

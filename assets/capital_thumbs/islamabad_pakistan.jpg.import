@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/islamabad_pakistan.jpg-f8a1e74467ca5cfec1aa70
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

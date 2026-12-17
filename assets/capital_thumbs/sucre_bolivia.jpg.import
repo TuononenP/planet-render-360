@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/sucre_bolivia.jpg-becdd794bb035a3151c83d1e9fa
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

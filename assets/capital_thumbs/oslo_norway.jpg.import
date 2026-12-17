@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/oslo_norway.jpg-eeccd45a9e0c8a5362141ba7b7400
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/male_maldives.jpg-2cb19ef026081c7f3055880711d
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

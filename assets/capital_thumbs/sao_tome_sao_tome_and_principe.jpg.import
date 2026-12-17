@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/sao_tome_sao_tome_and_principe.jpg-87f10bf5d4
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

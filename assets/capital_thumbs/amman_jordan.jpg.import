@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/amman_jordan.jpg-d6fe7be1689c89ace5f6f2359c33
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

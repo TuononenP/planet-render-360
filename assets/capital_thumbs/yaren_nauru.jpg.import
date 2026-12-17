@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/yaren_nauru.jpg-3872950e0f305e2feea165162bc13
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

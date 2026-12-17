@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/jerusalem_israel.jpg-22b8c6f46214f2decc76f2bb
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

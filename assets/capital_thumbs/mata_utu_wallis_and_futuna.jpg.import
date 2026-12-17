@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/mata_utu_wallis_and_futuna.jpg-4aa61ef6e8285a
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

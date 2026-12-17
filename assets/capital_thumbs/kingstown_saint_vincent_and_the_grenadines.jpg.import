@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/kingstown_saint_vincent_and_the_grenadines.jp
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

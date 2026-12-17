@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/yaounde_cameroon.jpg-543c5e7d8cd271c3cf6c581c
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

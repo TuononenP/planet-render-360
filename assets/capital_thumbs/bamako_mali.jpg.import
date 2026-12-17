@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/bamako_mali.jpg-5b5b0e086043b4d66002ed071a162
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

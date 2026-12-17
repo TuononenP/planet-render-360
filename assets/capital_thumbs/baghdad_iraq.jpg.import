@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/baghdad_iraq.jpg-509468b351e2e43e8f4d40e35915
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

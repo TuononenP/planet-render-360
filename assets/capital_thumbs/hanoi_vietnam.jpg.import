@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/hanoi_vietnam.jpg-79d236a7bb42b8cb956ecaf2f36
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

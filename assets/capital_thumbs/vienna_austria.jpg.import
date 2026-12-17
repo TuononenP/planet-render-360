@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/vienna_austria.jpg-ca2db9195e590d705ddbb9d9a2
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

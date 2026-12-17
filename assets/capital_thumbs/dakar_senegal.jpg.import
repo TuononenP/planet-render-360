@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/dakar_senegal.jpg-a3e251cca0d134d46298eb39496
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

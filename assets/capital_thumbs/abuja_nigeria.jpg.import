@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/abuja_nigeria.jpg-217e59c3bd8eeff3887ba9b52e9
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

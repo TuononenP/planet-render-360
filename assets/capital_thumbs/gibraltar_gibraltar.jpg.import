@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/gibraltar_gibraltar.jpg-78b06b99a82a58159537a
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

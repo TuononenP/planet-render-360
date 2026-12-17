@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/juba_south_sudan.jpg-11ba8d8fbd713c8ec5a7302c
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/dili_timor_leste.jpg-10b53f7b80067a2a727a04fe
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

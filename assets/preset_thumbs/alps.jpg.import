@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/alps.jpg-d0ee879840132b2924a3c036184c5125.cte
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

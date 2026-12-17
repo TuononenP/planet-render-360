@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/turku.jpg-19870b650d5fe17939996858fa392b4d.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

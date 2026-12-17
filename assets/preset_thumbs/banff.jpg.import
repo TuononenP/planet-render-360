@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/banff.jpg-8a3c182c88ea767343dd5fe42c59f25f.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

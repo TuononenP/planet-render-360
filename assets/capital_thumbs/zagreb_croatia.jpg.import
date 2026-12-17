@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/zagreb_croatia.jpg-ad94653d610154e8db8c070e5a
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

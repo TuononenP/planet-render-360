@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/khartoum_sudan.jpg-ff890382ea89d54ef68f4be444
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

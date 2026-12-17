@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/lima_peru.jpg-6fadc14a81c40e2cb8f06b0e4101a6f
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
