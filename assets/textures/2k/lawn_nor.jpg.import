@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://o42sqc0l5x65"
-path="res://.godot/imported/lawn_nor.jpg-d50d37a17797dd1fc4f53d3d62c55eda.ctex"
+path.bptc="res://.godot/imported/lawn_nor.jpg-d50d37a17797dd1fc4f53d3d62c55eda.bptc.ctex"
+path.astc="res://.godot/imported/lawn_nor.jpg-d50d37a17797dd1fc4f53d3d62c55eda.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/2k/lawn_nor.jpg"
-dest_files=["res://.godot/imported/lawn_nor.jpg-d50d37a17797dd1fc4f53d3d62c55eda.ctex"]
+dest_files=["res://.godot/imported/lawn_nor.jpg-d50d37a17797dd1fc4f53d3d62c55eda.bptc.ctex", "res://.godot/imported/lawn_nor.jpg-d50d37a17797dd1fc4f53d3d62c55eda.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

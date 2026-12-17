@@ -257,7 +257,7 @@ const ROWS := [
 ]
 
 ## Existing curated views already supply these national capitals.
-const CURATED := ["FR", "GB", "IT", "JP", "KR", "FI", "SE", "MC"]
+const CURATED := ["FR", "GB", "IT", "JP", "KR", "FI", "SE", "MC", "SG"]
 
 static func additional_places() -> Array:
 	var out: Array = []

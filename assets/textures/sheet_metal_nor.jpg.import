@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bw8f2mqdhb8ka"
-path="res://.godot/imported/sheet_metal_nor.jpg-cee8d198be38098e66f31169f4fcb4df.ctex"
+path.bptc="res://.godot/imported/sheet_metal_nor.jpg-cee8d198be38098e66f31169f4fcb4df.bptc.ctex"
+path.astc="res://.godot/imported/sheet_metal_nor.jpg-cee8d198be38098e66f31169f4fcb4df.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/sheet_metal_nor.jpg"
-dest_files=["res://.godot/imported/sheet_metal_nor.jpg-cee8d198be38098e66f31169f4fcb4df.ctex"]
+dest_files=["res://.godot/imported/sheet_metal_nor.jpg-cee8d198be38098e66f31169f4fcb4df.bptc.ctex", "res://.godot/imported/sheet_metal_nor.jpg-cee8d198be38098e66f31169f4fcb4df.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

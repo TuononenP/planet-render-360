@@ -176,7 +176,7 @@ func walker_solids() -> Array:
 		var route: TramRoute = t["route"]
 		var s := float(t["s"])
 		var trans: Variant = t.get("trans")
-		var dir := float(t["dir"])
+		var dir := float(t.get("dir", 1.0))
 		var mid := TramNetwork.transition_xz(route, dir, trans, s) if trans != null else route.xz_at(s)
 		var ahead := TramNetwork.transition_xz(route, dir, trans, s + 2.0) \
 			if trans != null else route.xz_at(minf(s + 2.0, route.length_m))

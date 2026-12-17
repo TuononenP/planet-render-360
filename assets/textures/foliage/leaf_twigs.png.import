@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c5g67h4l4b1d7"
-path="res://.godot/imported/leaf_twigs.png-2a67a1bc4fcd5f1c7e36c9ad60eb7aca.ctex"
+path.bptc="res://.godot/imported/leaf_twigs.png-2a67a1bc4fcd5f1c7e36c9ad60eb7aca.bptc.ctex"
+path.astc="res://.godot/imported/leaf_twigs.png-2a67a1bc4fcd5f1c7e36c9ad60eb7aca.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/foliage/leaf_twigs.png"
-dest_files=["res://.godot/imported/leaf_twigs.png-2a67a1bc4fcd5f1c7e36c9ad60eb7aca.ctex"]
+dest_files=["res://.godot/imported/leaf_twigs.png-2a67a1bc4fcd5f1c7e36c9ad60eb7aca.bptc.ctex", "res://.godot/imported/leaf_twigs.png-2a67a1bc4fcd5f1c7e36c9ad60eb7aca.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

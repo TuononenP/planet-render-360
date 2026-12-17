@@ -12,7 +12,7 @@ static func entries() -> Array:
 			"wiki_title": "NEMO (museum)", "height_m": 32.0, "yaw_deg": 18.0,
 			"skyline_priority": 7, "clear_m": 44.0, "clear_rect_m": [0.0, 0.0, 44.0, 92.0],
 			"model_rects_m": [[0.0, 0.0, 44.0, 92.0]], "kind": "Museum",
-			"aliases": ["nemo", "nemo science museum", "nemo amsterdam"]},
+			"aliases": ["nemo science museum", "nemo amsterdam"]},
 
 		{"type": "scheepvaartmuseum", "name": "National Maritime Museum & VOC Amsterdam",
 			"lat": 52.37161, "lon": 4.91478, "radius_m": 6000.0,
@@ -47,7 +47,7 @@ static func entries() -> Array:
 			"wiki_title": "Openbare Bibliotheek Amsterdam", "height_m": 42.0, "yaw_deg": 26.0,
 			"skyline_priority": 3, "clear_m": 36.0, "clear_rect_m": [0.0, 0.0, 64.0, 72.0],
 			"model_rects_m": [[0.0, 0.0, 64.0, 72.0]], "kind": "Library",
-			"aliases": ["oba", "oba oosterdok", "openbare bibliotheek amsterdam"]},
+			"aliases": ["oba oosterdok", "openbare bibliotheek amsterdam"]},
 
 		# --- Harbour, Amsterdam School & Outer Stadiums ---
 		{"type": "het_schip", "name": "Museum Het Schip",

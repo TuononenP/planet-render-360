@@ -5,8 +5,8 @@ extends SceneTree
 ## - Every Bangkok landmark is registered inside the Bangkok bounding box, resolves by alias,
 ##   and builds 2..16 textured PBR parts with 1,000..150,000 triangles (small gates/statues >= 300),
 ##   within max(2 m, 3%) of `height_m`, and nothing below -1.0 m without `base_drop_m`.
-## - Slot selection from the City Hall eye pins the Fast (6) centre/skyline set (and Balanced/High/Ultra
-##   as second-ring and outer landmarks land) while leaving 4 bridge slots on Balanced..Ultra.
+## - Slot selection from the City Hall eye is uncapped: every preset builds every in-range
+##   Bangkok icon, plus the 9 skyline towers and the 4 Chao Phraya bridges.
 ## - Mapped OSM footprints inside a site's `clear_rect_m` / `model_rects_m` / `clear_path_m` are cleared
 ##   while a named neighbour outside (`Bangkok City Hall`) is kept.
 
@@ -29,28 +29,9 @@ const BK2_TYPES := [
 	["mahakan_fort", "mahakan fort", 19.0, 1000],
 ]
 
-const FAST_EXPECTED := [
-	"golden_mount", "wat_arun", "giant_swing",
-	"democracy_monument", "loha_prasat", "wat_suthat",
-]
-
-const BALANCED_EXPECTED := [
-	"golden_mount", "wat_arun", "giant_swing",
-	"democracy_monument", "loha_prasat", "wat_suthat",
-	"mahakan_fort", "wat_ratchabophit", "wat_bowonniwet",
-	"ministry_of_defence_bangkok", "bangkok_city_pillar", "wat_pho",
-]
-
-const HIGH_EXPECTED := [
-	"golden_mount", "wat_arun", "giant_swing",
-	"democracy_monument", "loha_prasat", "wat_suthat",
-	"mahakan_fort", "wat_ratchabophit", "wat_bowonniwet",
-	"ministry_of_defence_bangkok", "bangkok_city_pillar", "wat_pho",
-	"wat_ratchapradit", "national_museum_bangkok", "phra_sumen_fort",
-	"thammasat_dome", "santa_cruz_church", "wat_kalayanamit",
-]
-
-const ULTRA_EXPECTED := [
+## Every in-range Bangkok icon beside the primary, in selection order.
+## LandmarkSites.select is uncapped, so all presets build this full set.
+const ALL_EXPECTED := [
 	"golden_mount", "wat_arun", "giant_swing",
 	"democracy_monument", "loha_prasat", "wat_suthat",
 	"mahakan_fort", "wat_ratchabophit", "wat_bowonniwet",
@@ -58,7 +39,7 @@ const ULTRA_EXPECTED := [
 	"wat_ratchapradit", "national_museum_bangkok", "phra_sumen_fort",
 	"thammasat_dome", "santa_cruz_church", "wat_kalayanamit",
 	"wat_benchamabophit", "wat_prayun", "chinatown_gate_wat_traimit",
-	"ananta_samakhom",
+	"ananta_samakhom", "hua_lamphong",
 ]
 
 var failures: Array[String] = []
@@ -91,11 +72,7 @@ func _check_primary_and_slots() -> void:
 	var primary := LocationData.landmark_for(EYE_LAT, EYE_LON, "")
 	if primary != "grand_palace_bangkok":
 		failures.append("Bangkok primary should stay grand_palace_bangkok, got %s" % primary)
-	var gp := LocationData.entry_for_type("grand_palace_bangkok")
-	if gp.has("ultra_registry_limit"):
-		failures.append("grand_palace_bangkok should keep ultra_registry_limit unset so 4 bridge slots remain")
-
-	# Fast preset (0) must select the exact 6 icons of the BK-0.3 budget table
+	# Fast preset (0) builds every in-range icon: selection is uncapped
 	var data := LocationData.new()
 	data.latitude = EYE_LAT
 	data.longitude = EYE_LON
@@ -108,11 +85,11 @@ func _check_primary_and_slots() -> void:
 		var t := str(cd["type"])
 		if str(cd.get("archetype", "")) != "Bridge" and not bool(LocationData.entry_for_type(t).get("skyline", false)):
 			fast_icons.append(t)
-	if fast_icons != FAST_EXPECTED:
-		failures.append("Fast (6) icons expected %s, got %s" % [FAST_EXPECTED, fast_icons])
+	if fast_icons != ALL_EXPECTED:
+		failures.append("Fast icons expected %s, got %s" % [ALL_EXPECTED, fast_icons])
 
-	# Balanced (1), High (2) & Ultra (3) presets must match the BK-0.3 12/18/22-icon sets
-	for check in [[1, BALANCED_EXPECTED, "Balanced (12)"], [2, HIGH_EXPECTED, "High (18)"], [3, ULTRA_EXPECTED, "Ultra (22)"]]:
+	# Balanced, High and Ultra build the same full in-range set
+	for check in [[1, "Balanced"], [2, "High"], [3, "Ultra"]]:
 		data.quality_preset = int(check[0])
 		var sel := LandmarkSites.select(data, [])
 		var got_icons: Array[String] = []
@@ -124,10 +101,10 @@ func _check_primary_and_slots() -> void:
 				got_skyline += 1
 			elif str(cd.get("archetype", "")) != "Bridge":
 				got_icons.append(t)
-		if got_icons != (check[1] as Array):
-			failures.append("%s icons expected %s, got %s" % [str(check[2]), check[1], got_icons])
+		if got_icons != ALL_EXPECTED:
+			failures.append("%s icons expected %s, got %s" % [str(check[1]), ALL_EXPECTED, got_icons])
 		if got_skyline < 9:
-			failures.append("%s should select all 9 Bangkok skyline towers, got %d" % [str(check[2]), got_skyline])
+			failures.append("%s should select all 9 Bangkok skyline towers, got %d" % [str(check[1]), got_skyline])
 
 	# Ultra preset (3) must select the exact 4 Chao Phraya bridges in nearest-first order (`BK-0.3` & `BK-6`)
 	data.quality_preset = 3

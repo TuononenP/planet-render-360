@@ -1,0 +1,40 @@
+# Publishes site/ (the privacy policy, the project page and config.json) to
+# Cloudflare Pages by Direct Upload. One-time setup in the Cloudflare
+# dashboard: create the Pages project (Direct Upload) named
+# planet-render-360, then add the CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID repository secrets (Settings > Secrets > Actions).
+# The app reads config.json at launch (see docs/remote-config.md), so a push
+# to main that changes site/ changes what installed apps use.
+# This replaces GitHub Pages (pages.yml, retired: the old address returned
+# 404, and it would have published this site at the old host).
+name: Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/cloudflare-pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check config.json is valid JSON
+        run: python3 -m json.tool site/config.json > /dev/null
+
+      - name: Deploy site to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=planet-render-360

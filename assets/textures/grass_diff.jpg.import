@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://rslcre5tjycd"
-path="res://.godot/imported/grass_diff.jpg-b3424c685954bf4148ad8d0874c40707.ctex"
+path.bptc="res://.godot/imported/grass_diff.jpg-b3424c685954bf4148ad8d0874c40707.bptc.ctex"
+path.astc="res://.godot/imported/grass_diff.jpg-b3424c685954bf4148ad8d0874c40707.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/grass_diff.jpg"
-dest_files=["res://.godot/imported/grass_diff.jpg-b3424c685954bf4148ad8d0874c40707.ctex"]
+dest_files=["res://.godot/imported/grass_diff.jpg-b3424c685954bf4148ad8d0874c40707.bptc.ctex", "res://.godot/imported/grass_diff.jpg-b3424c685954bf4148ad8d0874c40707.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

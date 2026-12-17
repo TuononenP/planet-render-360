@@ -16,7 +16,7 @@ const USER_AGENT := "planet-render-360 (https://github.com/TuononenP/planet-rend
 
 ## The project's pages (see site/): the privacy policy, and the file of
 ## service addresses RemoteConfig reads so they can change without an update.
-const SITE_URL := "https://tuononenp.github.io/planet-render-360/"
+const SITE_URL := "https://planet-render-360.pages.dev/"
 const PRIVACY_URL := SITE_URL + "privacy.html"
 const CONFIG_URL := SITE_URL + "config.json"
 

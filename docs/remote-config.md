@@ -5,8 +5,8 @@ update.
 This is required by the Nominatim usage policy, and it is how the app moves
 off a service that blocks it, changes its terms or goes away.
 
-The file is `site/config.json`, published by `.github/workflows/pages.yml` to
-`https://tuononenp.github.io/planet-render-360/config.json`
+The file is `site/config.json`, published by `.github/workflows/cloudflare-pages.yml` to
+`https://planet-render-360.pages.dev/config.json`
 (`Brand.CONFIG_URL`). `RemoteConfig` (`scripts/data/remote_config.gd`) reads it.
 
 ## What it can change
@@ -55,7 +55,7 @@ key is optional and the built-in defaults apply.
 ## Changing something
 
 1. Edit `site/config.json` and open a pull request. `tests/remote_config_test.gd`
-   documents what is accepted; the Pages workflow also refuses a file that is
+   documents what is accepted; the deploy workflow also refuses a file that is
    not valid JSON.
 2. Merge to `main`. The workflow publishes it. Installed apps pick it up the
    next time they launch with a connection.
@@ -63,7 +63,7 @@ key is optional and the built-in defaults apply.
 
 ## Things to know
 
-- **Trust.** The file comes over HTTPS from the project's own Pages site, so
+- **Trust.** The file comes over HTTPS from the project's own Cloudflare Pages site, so
   whoever can push to `main` can redirect where the app sends its requests.
   Those requests only carry what the services already receive (the place
   being viewed and the device's IP address), but protect `main` accordingly.
@@ -73,5 +73,5 @@ key is optional and the built-in defaults apply.
   Bump `CacheStore.DATA_VERSION` in the same release if that matters.
 - **No kill switch for features.** The file only changes addresses. It cannot
   turn a feature off or show a message.
-- **Privacy.** The fetch sends the device's IP address to GitHub. The privacy
+- **Privacy.** The fetch sends the device's IP address to Cloudflare. The privacy
   policy (`site/privacy.html`) says so.

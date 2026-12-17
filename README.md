@@ -136,7 +136,7 @@ environment and are never committed:
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` | Android release keystore (`base64 -i release.keystore`); without them a `release` run fails, and only the `debug` build type (a throwaway debug key) can be built. The `.apk` is sideload/direct distribution only — Google Play requires an `.aab`, which the workflow does not produce |
 
 The first TestFlight upload also needs an App Store Connect app record for
-`com.planetrender360.app`. The same scripts run locally:
+`com.petrituononen.planetrender360`. The same scripts run locally:
 
 ```sh
 tools/build_macos.sh               # ../build/macos/PlanetRender360.dmg (ad-hoc; set MACOS_SIGN_IDENTITY + ASC_* to notarize)
@@ -397,9 +397,9 @@ planet-render-360/
 │                              captures, landmark audits, comparison sheets, foliage generation and documentation PDF build
 ├── .github/
 │   ├── actions/               Godot setup for macOS and Linux CI runners
-│   └── workflows/             Tests on every pull request, GitHub Pages, and on-demand macOS .dmg,
+│   └── workflows/             Tests on every pull request, Cloudflare Pages, and on-demand macOS .dmg,
 │                              iOS TestFlight / .ipa and Android .apk builds
-├── site/                      Project page, privacy policy and config.json, published to GitHub Pages
+├── site/                      Project page, privacy policy and config.json, published to Cloudflare Pages
 ├── licenses/                  Font and icon licence texts shipped inside the app
 ├── docs/                      Data-source register, world-model contract, fidelity scorecard,
 │                              architecture styles, landmark sources, technical documentation and images

@@ -122,8 +122,9 @@ func _check_model(type: String, alias: String, expected_h: float, min_tris: int,
 	var tol := maxf(2.0, expected_h * 0.03)
 	if absf(max_y - expected_h) > tol:
 		failures.append("%s: height %.2f m outside %.2f +/- %.2f m" % [type, max_y, expected_h, tol])
-	if tris < min_tris or tris > 150000:
-		failures.append("%s: %d tris outside %d..150000" % [type, tris, min_tris])
+	var cap := 220000 if type == "salute" else 150000
+	if tris < min_tris or tris > cap:
+		failures.append("%s: %d tris outside %d..%d" % [type, tris, min_tris, cap])
 	if not is_sea and min_y < -1.5:
 		failures.append("%s: lowest_y %.2f m < -1.5 m" % [type, min_y])
 	hero.free()

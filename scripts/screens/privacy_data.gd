@@ -54,8 +54,8 @@ const SERVICES := [
 		"The coordinates of the place you open, to 4 decimals."],
 	["Wikipedia and Wikimedia Commons", ["wikipedia.org", "commons.wikimedia.org"],
 		"The landmark’s name or article, when you open its details."],
-	["This project’s pages", ["tuononenp.github.io"],
-		"A request for a small settings file at launch. It lists service addresses so they can change without an app update. GitHub hosts it and sees your IP address."],
+	["This project’s pages", ["planet-render-360.pages.dev"],
+		"A request for a small settings file at launch. It lists service addresses so they can change without an app update. Cloudflare hosts it and sees your IP address."],
 ]
 const SERVICES_NOTE := "Each service keeps its own records under its own policy. The links are on the privacy page online."
 

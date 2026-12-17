@@ -4,7 +4,7 @@ extends SceneTree
 ## Raised kerbs (KerbBuilder, desktop Ultra): both edges of an urban
 ## street, cut short of the junction, the vertical face looking at the
 ## carriageway, granite in Europe and concrete in North America, none
-## off Ultra.
+## off Ultra outside CityDetail cities.
 
 func _init() -> void:
 	_run()
@@ -71,14 +71,19 @@ func _run() -> void:
 	if KerbBuilder.build(flush_root, flush, GroundTruth.new(flush)) != 0.0:
 		failures.append("pedestrian streets are paved flush, no kerb")
 	flush_root.free()
+	# High builds kerbs only in a CityDetail city (Paris is one, by design);
+	# outside the detail cities raised kerbs stay desktop Ultra.
 	var high := Node3D.new()
-	if KerbBuilder.build(high, _data(RenderSettings.Preset.HIGH), ground) != 0.0:
-		failures.append("raised kerbs are desktop Ultra only")
+	var high_data := _data(RenderSettings.Preset.HIGH)
+	high_data.latitude = 52.52
+	high_data.longitude = 13.405
+	if KerbBuilder.build(high, high_data, ground) != 0.0:
+		failures.append("raised kerbs are desktop Ultra outside detail cities")
 	root.free()
 	high.free()
 	failures.erase(failures[0])
 	if failures.is_empty():
-		print("KERB OK: both edges, cut at junctions, faces to the road, regional stone, Ultra only")
+		print("KERB OK: both edges, cut at junctions, faces to the road, regional stone, Ultra outside detail cities")
 		quit(0)
 	else:
 		for f in failures:

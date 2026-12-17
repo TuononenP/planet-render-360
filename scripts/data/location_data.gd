@@ -302,6 +302,7 @@ static func known_places() -> Array:
 		{"name": "Monaco", "lat": 43.7384, "lon": 7.4246},
 		{"name": "Dubai, United Arab Emirates", "lat": 25.2048, "lon": 55.2708},
 		{"name": "Seoul, South Korea", "lat": 37.5665, "lon": 126.9780},
+		{"name": "Singapore", "lat": 1.28967, "lon": 103.85007},
 		{"name": "Phnom Penh, Cambodia", "lat": 11.5560, "lon": 104.9282},
 		{"name": "Angkor, Cambodia", "lat": 13.4125, "lon": 103.8670},
 		{"name": "Giza, Egypt", "lat": 29.9773, "lon": 31.1325},
@@ -561,17 +562,30 @@ static func landmark_entry(lat: float, lon: float, name: String) -> Dictionary:
 	var lowered := name.to_lower()
 	var named: Dictionary = {}
 	var named_len := 0
+	var named_dist := INF
 	for entry in landmarks():
 		# A secondary entry (a capital bridge) answers its name only near its
 		# own site: "Pont Neuf" searched in Toulouse is not Paris's.
 		if entry.get("secondary", false) \
 				and distance_m(lat, lon, float(entry["lat"]), float(entry["lon"])) > float(entry["radius_m"]):
 			continue
-		for alias in entry["aliases"]:
-			# The longest alias wins: "louvre pyramid" over "pyramid".
-			if str(alias).length() > named_len and lowered.contains(str(alias)):
+		var dist := distance_m(lat, lon, float(entry["lat"]), float(entry["lon"]))
+		var candidates: Array = (entry["aliases"] as Array).duplicate()
+		candidates.append(str(entry.get("name", "")).to_lower())
+		for alias in candidates:
+			# The longest alias (or the entry's own name) wins:
+			# "louvre pyramid" over "pyramid".
+			var alen := str(alias).length()
+			if alen > named_len and lowered.contains(str(alias)):
 				named = entry
-				named_len = str(alias).length()
+				named_len = alen
+				named_dist = dist
+			elif alen == named_len and alen > 0 and dist < named_dist \
+					and lowered.contains(str(alias)):
+				# The same name standing in two cities (Cleopatra's
+				# Needle): the one at the viewpoint wins the tie.
+				named = entry
+				named_dist = dist
 	if not named.is_empty():
 		return named
 	# The original icons outrank the regional batches (a Paris centre is

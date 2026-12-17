@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d8d220t72wtq"
-path="res://.godot/imported/stone_diff.jpg-b0c37fce213d37517c6d3f0ebad1d9f7.ctex"
+path.bptc="res://.godot/imported/stone_diff.jpg-b0c37fce213d37517c6d3f0ebad1d9f7.bptc.ctex"
+path.astc="res://.godot/imported/stone_diff.jpg-b0c37fce213d37517c6d3f0ebad1d9f7.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/2k/stone_diff.jpg"
-dest_files=["res://.godot/imported/stone_diff.jpg-b0c37fce213d37517c6d3f0ebad1d9f7.ctex"]
+dest_files=["res://.godot/imported/stone_diff.jpg-b0c37fce213d37517c6d3f0ebad1d9f7.bptc.ctex", "res://.godot/imported/stone_diff.jpg-b0c37fce213d37517c6d3f0ebad1d9f7.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

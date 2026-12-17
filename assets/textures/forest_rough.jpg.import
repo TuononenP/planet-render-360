@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://crjy7t6o1ohlm"
-path="res://.godot/imported/forest_rough.jpg-51de4dbf1a59fd01b4c3926686826d2d.ctex"
+path.bptc="res://.godot/imported/forest_rough.jpg-51de4dbf1a59fd01b4c3926686826d2d.bptc.ctex"
+path.astc="res://.godot/imported/forest_rough.jpg-51de4dbf1a59fd01b4c3926686826d2d.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/forest_rough.jpg"
-dest_files=["res://.godot/imported/forest_rough.jpg-51de4dbf1a59fd01b4c3926686826d2d.ctex"]
+dest_files=["res://.godot/imported/forest_rough.jpg-51de4dbf1a59fd01b4c3926686826d2d.bptc.ctex", "res://.godot/imported/forest_rough.jpg-51de4dbf1a59fd01b4c3926686826d2d.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

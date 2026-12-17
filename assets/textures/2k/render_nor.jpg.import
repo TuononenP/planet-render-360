@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cte7t1idqjd8r"
-path="res://.godot/imported/render_nor.jpg-5d5d0502925cad6d49636c0300992412.ctex"
+path.bptc="res://.godot/imported/render_nor.jpg-5d5d0502925cad6d49636c0300992412.bptc.ctex"
+path.astc="res://.godot/imported/render_nor.jpg-5d5d0502925cad6d49636c0300992412.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/2k/render_nor.jpg"
-dest_files=["res://.godot/imported/render_nor.jpg-5d5d0502925cad6d49636c0300992412.ctex"]
+dest_files=["res://.godot/imported/render_nor.jpg-5d5d0502925cad6d49636c0300992412.bptc.ctex", "res://.godot/imported/render_nor.jpg-5d5d0502925cad6d49636c0300992412.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

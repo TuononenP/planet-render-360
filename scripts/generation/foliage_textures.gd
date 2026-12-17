@@ -40,7 +40,7 @@ static func bark_normal(kind: String) -> Texture2D:
 	return _cached("bark_" + kind + "_n", func() -> Image: return paint_bark(kind, 0.5)[1], false)
 
 ## Imported (export-safe) image for `path`, or null when the asset is
-## missing; lossless import, so the pixels match the source PNG.
+## missing; VRAM-compressed at import, decompressed here on load.
 static func load_image(path: String) -> Image:
 	if not ResourceLoader.exists(path):
 		return null

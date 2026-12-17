@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bv53ttpo0r4ig"
-path="res://.godot/imported/slate_nor.jpg-21c6e3dad105bc9948e858e977b3bcb2.ctex"
+path.bptc="res://.godot/imported/slate_nor.jpg-21c6e3dad105bc9948e858e977b3bcb2.bptc.ctex"
+path.astc="res://.godot/imported/slate_nor.jpg-21c6e3dad105bc9948e858e977b3bcb2.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/2k/slate_nor.jpg"
-dest_files=["res://.godot/imported/slate_nor.jpg-21c6e3dad105bc9948e858e977b3bcb2.ctex"]
+dest_files=["res://.godot/imported/slate_nor.jpg-21c6e3dad105bc9948e858e977b3bcb2.bptc.ctex", "res://.godot/imported/slate_nor.jpg-21c6e3dad105bc9948e858e977b3bcb2.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

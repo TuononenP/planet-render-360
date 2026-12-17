@@ -58,9 +58,13 @@ func _run() -> void:
 	if n > 0 and (again.get_node("RoadDecals").get_child(0) as Decal).position \
 			!= (root.get_node("RoadDecals").get_child(0) as Decal).position:
 		failures.append("the same street should get the same ironwork")
+	# High builds decals only in a CityDetail city; outside them, Ultra only.
 	var high := Node3D.new()
-	if RoadDecals.build(high, _data(RenderSettings.Preset.HIGH), ground) != 0:
-		failures.append("decals are desktop Ultra only")
+	var high_data := _data(RenderSettings.Preset.HIGH)
+	high_data.latitude = 52.52
+	high_data.longitude = 13.405
+	if RoadDecals.build(high, high_data, ground) != 0:
+		failures.append("decals are desktop Ultra outside detail cities")
 	# Leaf litter under mapped street trees, thicker in autumn.
 	var mix := {}
 	for season in [LocationData.Season.SUMMER, LocationData.Season.AUTUMN]:

@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7xr6gbapwr4c"
-path="res://.godot/imported/lawn_rough.jpg-7b467f00aded19306b69c5a0c4bb5e05.ctex"
+path.bptc="res://.godot/imported/lawn_rough.jpg-7b467f00aded19306b69c5a0c4bb5e05.bptc.ctex"
+path.astc="res://.godot/imported/lawn_rough.jpg-7b467f00aded19306b69c5a0c4bb5e05.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/2k/lawn_rough.jpg"
-dest_files=["res://.godot/imported/lawn_rough.jpg-7b467f00aded19306b69c5a0c4bb5e05.ctex"]
+dest_files=["res://.godot/imported/lawn_rough.jpg-7b467f00aded19306b69c5a0c4bb5e05.bptc.ctex", "res://.godot/imported/lawn_rough.jpg-7b467f00aded19306b69c5a0c4bb5e05.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

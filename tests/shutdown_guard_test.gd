@@ -30,7 +30,10 @@ const RULES := [
 const JOINED_IN_CALL := ["res://scripts/generation/world_build_graph.gd",
 	"res://scripts/generation/road_builder.gd", "res://scripts/data/ground_tiff.gd",
 	"res://scripts/generation/facade_textures.gd", "res://scripts/generation/build_prewarm.gd",
-	"res://scripts/generation/building_builder.gd", "res://scripts/generation/building_masses.gd"]
+	"res://scripts/generation/building_builder.gd", "res://scripts/generation/building_masses.gd",
+	"res://scripts/data/far_field_fetcher.gd", "res://scripts/generation/terrain_builder.gd",
+	"res://scripts/generation/ground_cover.gd", "res://scripts/generation/street_props.gd",
+	"res://scripts/generation/bridge_structure_slab.gd"]
 const JOINED_ON_EXIT := ["res://scripts/data/osm_nearby_cache.gd"]
 
 func _init() -> void:

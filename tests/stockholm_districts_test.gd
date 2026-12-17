@@ -145,8 +145,12 @@ func _far_checks(failures: Array[String]) -> void:
 		if float(far[i][2]) < float(far[i - 1][2]):
 			failures.append("far districts must run most local first")
 			break
-	if not CityStyles.far_districts("haussmann", 48.8566, 2.3522, SettlementMap.RADIUS_M).is_empty():
-		failures.append("Paris must keep its one far profile")
+	var paris_far := CityStyles.far_districts("haussmann", 48.8566, 2.3522, SettlementMap.RADIUS_M)
+	var paris_eras := {}
+	for fd2 in paris_far:
+		paris_eras[str(fd2[0])] = true
+	if paris_far.is_empty() or not paris_eras.has("haussmann"):
+		failures.append("Paris should draw its haussmann far districts")
 	for native in [false, true]:
 		if native and not FarCityBuilder._native:
 			continue

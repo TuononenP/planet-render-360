@@ -494,7 +494,7 @@ func _probe_samplers(failures: Array[String], label: String,
 func _probe_grep_gate(failures: Array[String]) -> void:
 	var forbidden := ["data.heights", "display_heights", "data.height_at(",
 		".height_at(", "data.water_level"]
-	var allowed := {"ground_truth.gd": true, "pipeline.gd": true}
+	var allowed := {"ground_truth.gd": true, "pipeline.gd": true, "pipeline_data.gd": true}
 	var dir := DirAccess.open("res://scripts/generation")
 	if dir == null:
 		failures.append("grep gate: cannot open scripts/generation")

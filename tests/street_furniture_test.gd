@@ -13,6 +13,9 @@ func _init() -> void:
 func _data() -> LocationData:
 	var d := LocationData.new()
 	RenderSettings.apply_preset(d, RenderSettings.Preset.ULTRA)
+	d.heights.resize(d.grid_size * d.grid_size)
+	d.heights.fill(3.0)
+	d.water_level = -3.0
 	d.roads = [
 		{"class": "primary", "width_m": 10.0, "points": PackedVector2Array([Vector2(-200, 0), Vector2(0, 0), Vector2(200, 0)])},
 		{"class": "secondary", "width_m": 8.0, "points": PackedVector2Array([Vector2(0, -200), Vector2(0, 0), Vector2(0, 200)])},

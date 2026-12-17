@@ -19,7 +19,7 @@ static func entries() -> Array:
 
 		{"type": "westerkerk", "name": "Westerkerk & Westertoren",
 			"lat": 52.37448, "lon": 4.88402, "radius_m": 6000.0,
-			"wiki_title": "Westerkerk", "height_m": 86.0, "yaw_deg": 2.9,
+			"wiki_title": "Westerkerk", "height_m": 89.6, "yaw_deg": 2.9,
 			"skyline_priority": 9, "clear_m": 30.0, "clear_rect_m": [0.0, 0.0, 60.0, 34.0],
 			"model_rects_m": [[0.0, 0.0, 60.0, 34.0]], "kind": "Church",
 			"aliases": ["westerkerk", "westertoren", "westerkerk amsterdam"]},
@@ -98,7 +98,7 @@ static func entries() -> Array:
 			"lat": 52.37277, "lon": 4.90032, "radius_m": 4500.0,
 			"wiki_title": "Waag (Amsterdam)", "height_m": 28.0, "yaw_deg": 12.0,
 			"skyline_priority": 5, "clear_m": 18.0, "tree_clear_m": 22.0, "kind": "Castle",
-			"aliases": ["waag", "de waag", "waag amsterdam", "nieuwmarkt waag"]},
+			"aliases": ["de waag", "waag amsterdam", "nieuwmarkt waag"]},
 
 		{"type": "koepelkerk_amsterdam", "name": "Koepelkerk (Ronde Lutherse Kerk)",
 			"lat": 52.37794, "lon": 4.89383, "radius_m": 4500.0,

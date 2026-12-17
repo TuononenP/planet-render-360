@@ -7,7 +7,10 @@
 #                        release keystore; without one the export falls
 #                        back to Godot's debug keystore. Either way the
 #                        .apk is for sideload/direct distribution —
-#                        Google Play requires an .aab, not produced here
+#                        Google Play requires an .aab, not produced here.
+#                        The committed preset targets Gradle/AAB; this
+#                        script pins the prebuilt-APK mode (no android/
+#                        template scaffold needed) for the sideload build.
 #   VERSION, BUILD_NUMBER  override the preset's version/name / version/code
 # Secrets are injected into the export preset for the export only, then
 # the committed (blank) preset is restored. Pass --debug for a debug build.
@@ -37,6 +40,12 @@ fi
 if [ -n "$ANDROID_KEYSTORE_PATH" ]; then
 	perl -pi -e 's/^\[preset\.1\.options\]$/$&\nkeystore\/debug="$ENV{ANDROID_KEYSTORE_PATH}"\nkeystore\/debug_user="$ENV{ANDROID_KEYSTORE_USER}"\nkeystore\/debug_password="$ENV{ANDROID_KEYSTORE_PASSWORD}"\nkeystore\/release="$ENV{ANDROID_KEYSTORE_PATH}"\nkeystore\/release_user="$ENV{ANDROID_KEYSTORE_USER}"\nkeystore\/release_password="$ENV{ANDROID_KEYSTORE_PASSWORD}"/' export_presets.cfg
 fi
+
+# Pin prebuilt-APK mode sideload export: the committed preset uses the
+# Gradle build with AAB format (Google Play), which needs the android/
+# template scaffold and a .aab output name.
+perl -pi -e 'BEGIN { $in = 0 } $in = 1 if /^\[preset\.1\.options\]/; $in = 0 if /^\[preset\.2\]/; $_ = "gradle_build/use_gradle_build=false\n" if $in && /^gradle_build\/use_gradle_build=/' export_presets.cfg
+perl -pi -e 'BEGIN { $in = 0 } $in = 1 if /^\[preset\.1\.options\]/; $in = 0 if /^\[preset\.2\]/; $_ = "gradle_build/export_format=0\n" if $in && /^gradle_build\/export_format=/' export_presets.cfg
 
 mkdir -p ../build/android
 rm -f "$OUT"

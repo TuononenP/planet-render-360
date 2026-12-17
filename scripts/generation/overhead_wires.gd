@@ -121,8 +121,7 @@ static func _track_grid(lines: Array, m: float, centre: Vector2 = Vector2.INF) -
 			continue
 		var pts: PackedVector2Array = (entry[0] as Dictionary).get("points", PackedVector2Array())
 		for i in pts.size() - 1:
-			if clip and maxf(absf(pts[i].x - centre.x), absf(pts[i].y - centre.y)) > reach \
-					and maxf(absf(pts[i + 1].x - centre.x), absf(pts[i + 1].y - centre.y)) > reach:
+			if clip and RoadCrossingClip._seg_dist_sq(centre, pts[i], pts[i + 1]) > reach * reach:
 				continue
 			# Every cell a long straight run passes through, walked at half
 			# a cell; _on_track's 3×3 search covers the clearance.
@@ -168,8 +167,7 @@ static func _road_grid(data: LocationData, m: float, centre: Vector2 = Vector2.I
 		var pts: PackedVector2Array = rd.get("points", PackedVector2Array())
 		var clear := (float(rd.get("width_m", 6.0)) * 0.5 + 0.65) * m
 		for i in pts.size() - 1:
-			if clip and maxf(absf(pts[i].x - centre.x), absf(pts[i].y - centre.y)) > reach \
-					and maxf(absf(pts[i + 1].x - centre.x), absf(pts[i + 1].y - centre.y)) > reach:
+			if clip and RoadCrossingClip._seg_dist_sq(centre, pts[i], pts[i + 1]) > reach * reach:
 				continue
 			var steps := ceili(pts[i].distance_to(pts[i + 1]) / (cell * 0.5))
 			var seen := {}

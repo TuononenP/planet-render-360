@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ehww5i1tl76h"
-path="res://.godot/imported/imp_maple_bare.png-fd36bae7b01a094e74efae41d60e186f.ctex"
+path.bptc="res://.godot/imported/imp_maple_bare.png-fd36bae7b01a094e74efae41d60e186f.bptc.ctex"
+path.astc="res://.godot/imported/imp_maple_bare.png-fd36bae7b01a094e74efae41d60e186f.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/foliage/imp_maple_bare.png"
-dest_files=["res://.godot/imported/imp_maple_bare.png-fd36bae7b01a094e74efae41d60e186f.ctex"]
+dest_files=["res://.godot/imported/imp_maple_bare.png-fd36bae7b01a094e74efae41d60e186f.bptc.ctex", "res://.godot/imported/imp_maple_bare.png-fd36bae7b01a094e74efae41d60e186f.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
