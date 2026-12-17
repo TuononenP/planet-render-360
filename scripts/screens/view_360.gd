@@ -375,10 +375,59 @@ func build_location(data: LocationData, ground: GroundTruth = null,
 	# Never beside the altitude far rebuild: they share static caches.
 	await _reach.yield_build(self)
 	await _streamer._detail.enter_build(self, abort)  # nor a stretch's detail pass
+	# Warm the bundled-texture caches on this thread first: a lane asking
+	# for an undecoded map readbacks (get_image), and that sync RenderingServer
+	# command waits for a flush only the render pump task runs — a pump
+	# task captured by a yielding lane that parks in a readback never
+	# flushes, deadlocking the build on a one-thread pool.
+	for set_name in MaterialLibrary.PBR_SETS:
+		for map_name in ["diff", "nor", "rough"]:
+			PbrTextures._set_tex(set_name, map_name, false)
+			PbrTextures._set_tex(set_name, map_name, true)
+		await get_tree().process_frame
+	for kind in FoliageTextures.LEAF_KINDS:
+		FoliageTextures.leaf(kind)
+	for kind in FoliageTextures.BARK_KINDS:
+		FoliageTextures.bark_albedo(kind)
+		FoliageTextures.bark_normal(kind)
+	# Impostor PNGs load through a get_image read-back too; warm every
+	# species here so vegetation lanes only hit the cache (a lane miss now
+	# paints on CPU instead of reading back, but that paint is slower).
+	for sp in TreeSpecies.names():
+		TreeImpostor.texture(str(sp), false)
+		TreeImpostor.texture(str(sp), true)
+	await get_tree().process_frame
+	# Landmark bake extracts mesh surfaces on the build lane; meshes
+	# without kept arrays read back sync from the RenderingServer there,
+	# which parks the lane when the render pump is captured by a shader
+	# compile wait. LandmarkMesh.commit keeps CPU arrays on the shared
+	# template meshes; building every candidate/hero once here also fills
+	# the impostor view caches, so lane bakes only extract kept arrays.
+	var warm_candidates: Array = []
+	for c in data.landmark_candidates:
+		if bool(c.get("mapped", false)):
+			continue
+		var dist_m := Vector2(float(c.get("x", 0.0)), float(c.get("z", 0.0))).length()
+		# Only candidates past the impostor range bake on the lane.
+		if dist_m > TerrainBuilder.LANDMARK_MAX_M or dist_m <= LandmarkImpostor.R_IMPOSTOR_M:
+			continue
+		warm_candidates.append(c)
+	var warm_ground: GroundTruth = null
+	if not warm_candidates.is_empty() or data.landmark_type != "none":
+		warm_ground = ground if ground != null else GroundTruth.new(data, abort)
+		for c in warm_candidates:
+			var built := TerrainBuilder._build_landmark_candidate(c, data, warm_ground)
+			if built != null:
+				built.free()
+			await get_tree().process_frame
+		if data.landmark_type != "none":
+			TerrainBuilder._landmark(data, warm_ground).free()
+		await get_tree().process_frame
 	var thread := Thread.new()
 	_threads.append(thread)
 	thread.start(func() -> Array:
-		var g := ground if ground != null else GroundTruth.new(data, abort)
+		var g := warm_ground if warm_ground != null \
+			else (ground if ground != null else GroundTruth.new(data, abort))
 		MeshArrays.defer_buildings = true
 		var w := TerrainBuilder.build_world(data, g, abort)
 		var m0 := Time.get_ticks_msec()
