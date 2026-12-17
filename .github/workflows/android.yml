@@ -25,9 +25,10 @@ permissions:
 
 env:
   VERSION: ${{ inputs.version }}
-  # BUILD_NUMBER is set by the first step: version/code must increase on
-  # every upload, and run_attempt keeps a re-run from reusing the
-  # previous attempt's code (GitHub expressions have no arithmetic).
+  # BUILD_NUMBER is set by the first step: the plain workflow run
+  # number (1, 2, 3, ...). version/code must increase on every upload
+  # to a store, and a re-run reuses its run's number, so dispatch a
+  # new run instead if the first attempt already produced the .apk.
 
 jobs:
   android:
@@ -41,7 +42,7 @@ jobs:
           lfs: true
 
       - name: Compute build number
-        run: echo "BUILD_NUMBER=$(( ${{ github.run_number }} * 100 + ${{ github.run_attempt }} ))" >> "$GITHUB_ENV"
+        run: echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v6
         with:
@@ -50,7 +51,7 @@ jobs:
 
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
+          packages: platform-tools platforms;android-35 build-tools;35.0.0 ndk;29.0.14206865
 
       - uses: ./.github/actions/setup-godot
 
@@ -106,6 +107,9 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "::notice::No ANDROID_KEYSTORE_* secrets set; the .apk is debug-signed (sideload only)."
           fi
+
+      - name: Build native kernels (Android)
+        run: tools/build_native.sh android
 
       - name: Build Android app
         env:
