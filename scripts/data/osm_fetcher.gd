@@ -954,11 +954,13 @@ func _retire_parse() -> void:
 			_stale_tasks.remove_at(i)
 
 func _join_parse() -> void:
+	# Teardown join (pumped: see FrameTask.join_pumped).
+	var ids := _stale_tasks.duplicate()
 	if _parse_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_parse_task)
-		_parse_task = -1
-	for tid in _stale_tasks:
-		WorkerThreadPool.wait_for_task_completion(tid)
+		ids.append(_parse_task)
+	for tid in ids:
+		FrameTask.join_pumped(tid)
+	_parse_task = -1
 	_stale_tasks.clear()
 
 func _on_parsed(gen: int, parsed: Dictionary) -> void:

@@ -594,7 +594,9 @@ static func _ensure_lru() -> void:
 	if _load_task < 0:
 		preload_index()
 	_lru_loaded = true
-	WorkerThreadPool.wait_for_task_completion(_load_task)
+	# Pumped: the load may queue behind pool work that needs main-thread
+	# render flushes (see FrameTask.join_pumped).
+	FrameTask.join_pumped(_load_task)
 	_load_task = -1
 	_lru = _loaded if _loaded is Dictionary else {}
 	_loaded = null
@@ -638,7 +640,7 @@ static func flush_lru() -> void:
 
 static func _join_save() -> void:
 	if _save_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_save_task)
+		FrameTask.join_pumped(_save_task)
 		_save_task = -1
 
 ## An index read, write, scan or deletion is still pending or running.
@@ -652,9 +654,13 @@ static func busy() -> bool:
 static func _spawn(work: Callable) -> int:
 	var box := [false]
 	_working.append(box)
+	# High priority: pool tasks join these synchronously (the index load
+	# in _ensure_lru), and a collaborative wait never scans the
+	# low-priority queue, so a low-priority task here deadlocks a
+	# one-thread pool.
 	return WorkerThreadPool.add_task(func() -> void:
 		work.call()
-		box[0] = true)
+		box[0] = true, true)
 
 ## Joins every task; the store's teardown backstop (Main waits on busy()
 ## first, frame by frame, so this rarely blocks).
@@ -662,10 +668,10 @@ static func _spawn(work: Callable) -> int:
 static func finish() -> void:
 	_join_save()
 	for t in _trash_tasks:
-		WorkerThreadPool.wait_for_task_completion(t)
+		FrameTask.join_pumped(t)
 	_trash_tasks.clear()
 	if _scan_task >= 0 and not _scan_joined:
-		WorkerThreadPool.wait_for_task_completion(_scan_task)
+		FrameTask.join_pumped(_scan_task)
 		_scan_joined = true
 	if _load_task >= 0 and not _lru_loaded:
 		_ensure_lru()

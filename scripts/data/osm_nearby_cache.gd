@@ -86,7 +86,7 @@ static func _osm_files() -> PackedStringArray:
 		_listed_at = now
 	elif dir != _listed_dir:
 		if _relist_task >= 0:
-			WorkerThreadPool.wait_for_task_completion(_relist_task)
+			FrameTask.join_pumped(_relist_task)
 			_relist_task = -1
 			_listed = _relisted
 		else:
@@ -109,7 +109,7 @@ static func _hook_exit() -> void:
 	_exit_hooked = true
 	tree.root.tree_exiting.connect(func() -> void:
 		if _relist_task >= 0:
-			WorkerThreadPool.wait_for_task_completion(_relist_task)
+			FrameTask.join_pumped(_relist_task)
 			_relist_task = -1)
 
 static func _list(dir: String) -> PackedStringArray:

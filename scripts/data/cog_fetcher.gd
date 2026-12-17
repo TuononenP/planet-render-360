@@ -21,6 +21,11 @@ const TILE_CACHE_SIZE := 96
 var _generation := 0
 var _requests: Array[HTTPRequest] = []
 var _tasks: Array[int] = []
+## Decode tasks cancelled while running: reaped once completed, never
+## waited on from the main thread (they may queue behind pool work that
+## needs main-thread render flushes). Workers write only their own
+## captured result boxes, so detaching is safe.
+var _detached: Array[int] = []
 var _owned_meta_urls: Array[String] = []
 ## Header and IFD chain per URL, shared by every reader (main thread).
 static var _metadata := {}
@@ -28,7 +33,14 @@ static var _meta_loading := {}
 static var _tiles := {}
 static var _tile_order: Array[String] = []
 
+func _reap_detached() -> void:
+	for i in range(_detached.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_detached[i]):
+			WorkerThreadPool.wait_for_task_completion(_detached[i])
+			_detached.remove_at(i)
+
 func cancel() -> void:
+	_reap_detached()
 	_generation += 1
 	for u in _owned_meta_urls:
 		var st: Variant = _meta_loading.get(u, null)
@@ -40,7 +52,10 @@ func cancel() -> void:
 		if is_instance_valid(req):
 			req.cancel_request()
 	for task in _tasks:
-		WorkerThreadPool.wait_for_task_completion(task)
+		if WorkerThreadPool.is_task_completed(task):
+			WorkerThreadPool.wait_for_task_completion(task)
+		else:
+			_detached.append(task)
 	_tasks.clear()
 
 func _notification(what: int) -> void:

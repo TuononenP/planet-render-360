@@ -36,7 +36,7 @@ func _deliver(token: int, text: String) -> void:
 
 func _join(token: int) -> void:
 	if _tasks.has(token):
-		WorkerThreadPool.wait_for_task_completion(_tasks[token])
+		FrameTask.join_pumped(_tasks[token])
 		_tasks.erase(token)
 
 ## Reads in flight must not outlive the node they report to.

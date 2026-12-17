@@ -30,7 +30,7 @@ func _notification(what: int) -> void:
 
 func _join() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 
 ## Sends `body` (a PostpassFallback.build_*_body) when PostpassGate lets

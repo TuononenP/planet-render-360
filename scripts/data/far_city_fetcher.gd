@@ -174,6 +174,10 @@ var _c_lon := 0.0
 var _cache := ""
 var _t0 := 0
 var _parse_task := -1
+## Parses superseded while running: reaped once completed, never waited on
+## from the main thread (they may queue behind pool work that needs
+## main-thread render flushes, which a blocked main thread never serves).
+var _stale_tasks: Array[int] = []
 ## Bumped per fetch and cancel: a parse finishing late is dropped.
 var _gen := 0
 var _partial := false
@@ -188,7 +192,7 @@ func _ready() -> void:
 ## The parse task must not outlive the node it reports back to.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		_join_parse()
+		_join_parse_pumped()
 
 ## The main instance first, as no mirror answers (2026-11-11, see
 ## OsmFetcher.ENDPOINTS). Named by host so reordering
@@ -373,7 +377,7 @@ func _emit_deferred(gen: int, bytes: int, cached: bool, parsed: Dictionary) -> v
 			_emit(bytes, cached, parsed)).call_deferred()
 
 func _remap_off_thread(gen: int, mem: Dictionary) -> void:
-	_join_parse()
+	await _await_parse_idle()
 	var c_lat := _c_lat
 	var c_lon := _c_lon
 	_parse_task = WorkerThreadPool.add_task(func() -> void:
@@ -420,7 +424,7 @@ static func _write_parsed_disk(path: String, mtime: int, base_lat: float, base_l
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(ppath))
 
 func _read_and_parse_off_thread(path: String, mtime: int, cached: bool) -> void:
-	_join_parse()
+	await _await_parse_idle()
 	var gen := _gen
 	var base_lat := _lat
 	var base_lon := _lon
@@ -456,7 +460,7 @@ func _read_and_parse_off_thread(path: String, mtime: int, cached: bool) -> void:
 ## `trusted` payload (a bundled snapshot, pinned by length and SHA-256 and
 ## checked when it was made) is not checked again.
 func _parse_off_thread(text: String, cached: bool, fallback: bool = false, trusted: bool = false) -> void:
-	_join_parse()
+	await _await_parse_idle()
 	var gen := _gen
 	var cache_key := (_cache + "#bundled") if trusted else (_cache if not fallback else "")
 	var mtime := 0 if trusted else (int(FileAccess.get_modified_time(_cache)) if cache_key != "" and FileAccess.file_exists(_cache) else -1)
@@ -476,17 +480,47 @@ func _parse_off_thread(text: String, cached: bool, fallback: bool = false, trust
 					WorldScale.xz_from_latlon(base_lat, base_lon, c_lat, c_lon))
 		_on_parsed.call_deferred(gen, text.length(), cached, parsed))
 
+## Waits a frame at a time for the previous parse (its late result is
+## dropped by the gen check in _on_parsed). Never blocks the main thread:
+## the parse may queue behind pool work whose texture saves need
+## main-thread render flushes.
+func _await_parse_idle() -> void:
+	while _parse_task >= 0 and not WorkerThreadPool.is_task_completed(_parse_task):
+		await get_tree().process_frame
+	_join_parse()
+	for i in range(_stale_tasks.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_stale_tasks[i]):
+			WorkerThreadPool.wait_for_task_completion(_stale_tasks[i])
+			_stale_tasks.remove_at(i)
+
 func _join_parse() -> void:
 	if _parse_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_parse_task)
 		_parse_task = -1
+
+## Teardown join: serve render flushes while waiting, so a parse queued
+## behind flush-needing pool work can still finish.
+func _join_parse_pumped() -> void:
+	var ids := _stale_tasks.duplicate()
+	if _parse_task >= 0:
+		ids.append(_parse_task)
+	for tid in ids:
+		FrameTask.join_pumped(tid)
+	_stale_tasks.clear()
+	_parse_task = -1
 
 ## A stale parse returns before joining: the task id may already be a
 ## newer parse's (the next _parse_off_thread joined this one).
 func _on_parsed(gen: int, bytes: int, cached: bool, parsed: Dictionary) -> void:
 	if gen != _gen:
 		return
-	_join_parse()
+	# The reporting parse is done; retire it without waiting on a newer
+	# parse that may have taken _parse_task since (reaped later).
+	if _parse_task >= 0 and WorkerThreadPool.is_task_completed(_parse_task):
+		_join_parse()
+	elif _parse_task >= 0:
+		_stale_tasks.append(_parse_task)
+		_parse_task = -1
 	if parsed.is_empty():
 		_request()
 		return

@@ -35,6 +35,11 @@ var canopy_source := ""
 ## download the same canopy or land-cover window twice concurrently.
 static var _inflight := {}  # path -> Array[Callable]
 var _owned_paths: Array[String] = []
+## Worker tasks cancelled while running: reaped once completed, never
+## waited on from the main thread (they may queue behind pool work that
+## needs main-thread render flushes). Workers write only captured boxes
+## and honour the abort flag cancel() sets, so detaching is safe.
+var _detached: Array[int] = []
 
 func _ready() -> void:
 	_cover_fetcher = CogFetcher.new()
@@ -42,7 +47,14 @@ func _ready() -> void:
 	add_child(_cover_fetcher)
 	add_child(_canopy_fetcher)
 
+func _reap_detached() -> void:
+	for i in range(_detached.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_detached[i]):
+			WorkerThreadPool.wait_for_task_completion(_detached[i])
+			_detached.remove_at(i)
+
 func cancel() -> void:
+	_reap_detached()
 	_generation += 1
 	if _abort != null:
 		_abort.requested = true
@@ -56,7 +68,10 @@ func cancel() -> void:
 			http.queue_free()
 	_band_http.clear()
 	for task in _workers:
-		WorkerThreadPool.wait_for_task_completion(task)
+		if WorkerThreadPool.is_task_completed(task):
+			WorkerThreadPool.wait_for_task_completion(task)
+		else:
+			_detached.append(task)
 	_workers.clear()
 	for p in _owned_paths:
 		_finish_inflight(p, null, "", true)

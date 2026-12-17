@@ -170,10 +170,25 @@ func fetch(lat: float, lon: float, zoom: int = 16, span: int = 3) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		# Pumped joins (see _start_mosaic).
+		if _decode_group >= 0:
+			FrameTask.join_group_pumped(_decode_group)
+		if _stitch_task >= 0:
+			FrameTask.join_pumped(_stitch_task)
 		_join_decode()
 		_join_stitch()
 
 func _start_mosaic(zoom: int, span: int) -> void:
+	_generation += 1
+	var gen := _generation
+	# Wait the previous decode/stitch out a frame at a time, never a
+	# blocking join: they may queue behind pool work that needs
+	# main-thread render flushes. The bump above supersedes their
+	# finishes, so landing or dropping them is safe either way.
+	while _decode_group >= 0 and not WorkerThreadPool.is_group_task_completed(_decode_group):
+		await get_tree().process_frame
+	while _stitch_task >= 0 and not WorkerThreadPool.is_task_completed(_stitch_task):
+		await get_tree().process_frame
 	_join_decode()
 	_join_stitch()
 	_zoom = zoom
@@ -184,8 +199,6 @@ func _start_mosaic(zoom: int, span: int) -> void:
 	_images.clear()
 	_remaining = _tiles.size()
 	_emitted = false
-	_generation += 1
-	var gen := _generation
 	var cached: Array[Vector2i] = []
 	for t in _tiles:
 		var path := _cache_path(t)

@@ -117,7 +117,7 @@ static func decode(bytes: PackedByteArray, threaded: bool = false) -> Dictionary
 		"tiled": hdr["tiled"], "h": h}
 	var job := func(i: int) -> void:
 		blocks[i] = _block(args, i)
-	if threaded and offsets.size() > 4:
+	if threaded and offsets.size() > 4 and OS.get_processor_count() > 2:
 		var group := WorkerThreadPool.add_group_task(job, offsets.size(), -1, true, "GroundTiff")
 		WorkerThreadPool.wait_for_group_task_completion(group)
 	else:

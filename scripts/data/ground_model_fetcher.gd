@@ -159,7 +159,7 @@ var _tasks: Array[int] = []
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		for task in _tasks:
-			WorkerThreadPool.wait_for_task_completion(task)
+			FrameTask.join_pumped(task)
 		_tasks.clear()
 
 static func _bil_raster(bytes: PackedByteArray, w: Dictionary, cells: int = GroundModel.CELLS) -> Dictionary:

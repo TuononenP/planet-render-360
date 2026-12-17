@@ -20,6 +20,14 @@ var offline := false
 
 var _layers := {}  # name -> {http, path, rows, task, done}
 var _land_task := -1
+## Bumped per land() dispatch and cancel(): a superseded land() ends
+## without credits even when its merge completes (the newer one credits).
+var _land_gen := 0
+## Tasks cancelled while running: never waited on from the main thread
+## (they may queue behind pool work needing main-thread render flushes);
+## reaped in _process once completed. Their workers write only their own
+## captured result dicts, so detaching is safe.
+var _detached: Array[int] = []
 ## Decoded answers by cache path, newest last (main thread only): the
 ## live build reuses what the fetch-ahead's warm run of the same lattice
 ## centre decoded. Rows are read-only to every merge.
@@ -114,21 +122,36 @@ func fetch(lat: float, lon: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		_detach(_land_task)
+		_land_task = -1
 		for name in _layers:
-			_join(_layers[name])
-		_join_land()
+			_detach(int(_layers[name]["task"]))
+			_layers[name]["task"] = -1
 
 func _join_land() -> void:
 	if _land_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_land_task)
 		_land_task = -1
 
+## Forgets a task without waiting: joined instantly if already done,
+## otherwise reaped in _process once it completes.
+func _detach(task: int) -> void:
+	if task < 0:
+		return
+	if WorkerThreadPool.is_task_completed(task):
+		WorkerThreadPool.wait_for_task_completion(task)
+	else:
+		_detached.append(task)
+
 func cancel() -> void:
-	_join_land()
+	_land_gen += 1
+	_detach(_land_task)
+	_land_task = -1
 	for name in _layers:
 		var layer: Dictionary = _layers[name]
 		(layer["http"] as HTTPRequest).cancel_request()
-		_join(layer)
+		_detach(int(layer["task"]))
+		layer["task"] = -1
 		layer["done"] = true
 
 func _on_completed(name: String, result: int, code: int, body: PackedByteArray) -> void:
@@ -153,6 +176,10 @@ func _decode(name: String, body: PackedByteArray, fresh: bool) -> void:
 		out["valid"] = rows is Array, false, "CityOpenData")
 
 func _process(_delta: float) -> void:
+	for i in range(_detached.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_detached[i]):
+			WorkerThreadPool.wait_for_task_completion(_detached[i])
+			_detached.remove_at(i)
 	for name in _layers:
 		var layer: Dictionary = _layers[name]
 		if int(layer["task"]) >= 0 and WorkerThreadPool.is_task_completed(int(layer["task"])):
@@ -214,7 +241,13 @@ func land(data: LocationData, budget_s: float = LAND_WAIT_S, merge_layers: bool 
 	# until the ground build starts after this returns.
 	var out := {}
 	# One merge at a time: a land() still waiting on an older one has it
-	# joined here (and returns without credits, below).
+	# waited out here, a frame at a time (and returns without credits,
+	# below). Never a blocking join: the merge may queue behind pool
+	# work that needs main-thread render flushes.
+	_land_gen += 1
+	var my_gen := _land_gen
+	while _land_task >= 0 and not WorkerThreadPool.is_task_completed(_land_task):
+		await get_tree().process_frame
 	_join_land()
 	var gate := _merge_gate
 	var task := WorkerThreadPool.add_task(func() -> void:
@@ -222,11 +255,11 @@ func land(data: LocationData, budget_s: float = LAND_WAIT_S, merge_layers: bool 
 			gate.wait()
 		out.merge(merge(data, reg, trees, car, walk, extra_trees, hsy, tku_trees, tku_streets)), false, "CityOpenData")
 	_land_task = task
-	# cancel() (or a newer run) joins and forgets the task: stop then.
-	while _land_task == task and not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
+	# cancel() (or a newer run) detaches and forgets the task: stop then.
+	while _land_task == task and my_gen == _land_gen and not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
 		await get_tree().process_frame
 	var credits: Array[String] = []
-	if _land_task != task:
+	if _land_task != task or my_gen != _land_gen:
 		return credits
 	_join_land()
 	for line in out.get("log", []):

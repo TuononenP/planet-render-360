@@ -471,7 +471,7 @@ static func _assemble_all(layers: Array, lat: float, water_zoom: int,
 		var decoded: Array = []
 		decoded.resize(jn)
 		var chunks := mini(jn, 2 if OS.is_debug_build() else 8)
-		if chunks <= 1:
+		if chunks <= 1 or OS.get_processor_count() <= 2:
 			for k in jn:
 				var img := Image.new()
 				decoded[k] = img if img.load(str(jobs[k][2])) == OK else null
@@ -481,7 +481,7 @@ static func _assemble_all(layers: Array, lat: float, water_zoom: int,
 					var img := Image.new()
 					decoded[k] = img if img.load(str(jobs[k][2])) == OK else null,
 				chunks, -1, true, "FarFieldDecode")
-			WorkerThreadPool.wait_for_group_task_completion(grp)
+			FrameTask.join_group_pumped(grp)
 		for k in jn:
 			var job: Array = jobs[k]
 			var images: Dictionary = (layers[int(job[0])] as Dictionary)["images"]
@@ -509,7 +509,7 @@ static func _assemble_all(layers: Array, lat: float, water_zoom: int,
 	var results: Array = []
 	results.resize(vn)
 	var lchunks := mini(vn, 2 if OS.is_debug_build() else vn)
-	if lchunks <= 1:
+	if lchunks <= 1 or OS.get_processor_count() <= 2:
 		for i in vn:
 			var l: Dictionary = valid_layers[i]
 			if l.has("cached_result"):
@@ -529,7 +529,7 @@ static func _assemble_all(layers: Array, lat: float, water_zoom: int,
 					r["_cache_key"] = str(l.get("cache_key", ""))
 					results[i] = r,
 			lchunks, -1, true, "FarFieldLayers")
-		WorkerThreadPool.wait_for_group_task_completion(lgrp)
+		FrameTask.join_group_pumped(lgrp)
 	var fresh_rings: Array = []
 	for i in vn:
 		var l: Dictionary = valid_layers[i]

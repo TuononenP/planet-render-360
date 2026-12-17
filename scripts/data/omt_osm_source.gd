@@ -98,6 +98,11 @@ func _on_tile(z: int, x: int, y: int, body: PackedByteArray, ok: bool = true) ->
 ## MVT decoding and polygon joins take a dense city a moment: off the
 ## main thread.
 func _convert() -> void:
+	# A previous conversion may still hold the pool: wait a frame at a
+	# time, never a blocking join (it may queue behind work that needs
+	# main-thread render flushes). Its late settle drops on the gen check.
+	while _task >= 0 and not WorkerThreadPool.is_task_completed(_task):
+		await get_tree().process_frame
 	_join()
 	var gen := _gen
 	if _bodies.is_empty():
@@ -123,7 +128,7 @@ func _settle(gen: int, result: String) -> void:
 
 func _join() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 
 ## The conversion must not outlive the node it reports back to.

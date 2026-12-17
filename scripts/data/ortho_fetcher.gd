@@ -311,5 +311,5 @@ func _stitched(gen: int, out: Dictionary) -> void:
 
 func _join() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
