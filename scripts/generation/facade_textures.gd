@@ -253,9 +253,14 @@ static func prewarm(keys: PackedStringArray, loader: Callable) -> void:
 		return
 	var made: Array = []
 	made.resize(todo.size())
-	var group := WorkerThreadPool.add_group_task(func(i: int) -> void:
-		made[i] = _recipe(todo[i][1], loader).call(), todo.size(), -1, true, "FacadePrewarm")
-	WorkerThreadPool.wait_for_group_task_completion(group)
+	var job := func(i: int) -> void:
+		made[i] = _recipe(todo[i][1], loader).call()
+	if OS.get_processor_count() <= 2:
+		for i in todo.size():
+			job.call(i)
+	else:
+		var group := WorkerThreadPool.add_group_task(job, todo.size(), -1, true, "FacadePrewarm")
+		WorkerThreadPool.wait_for_group_task_completion(group)
 	for i in todo.size():
 		if made[i] is Dictionary:
 			var mk := str(todo[i][0])

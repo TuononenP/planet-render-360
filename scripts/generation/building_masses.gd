@@ -222,7 +222,7 @@ static func prepare(list: Array, ctx: Dictionary) -> void:
 	# In debug builds, cap GDScript worker fan-out to avoid ObjectDB lock
 	# contention with concurrent Roads/Vegetation/Terrain stages.
 	var chunks := mini(n, 4 if OS.is_debug_build() else 8)
-	if chunks <= 1:
+	if chunks <= 1 or OS.get_processor_count() <= 2:
 		for k in n:
 			plans[k] = _compute(list[k], ctx)
 	else:

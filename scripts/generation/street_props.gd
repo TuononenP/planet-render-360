@@ -135,8 +135,12 @@ static func build(root: Node3D, data: LocationData, ground: GroundTruth,
 		var lane_job := func(lane: int) -> void:
 			for slot: int in lanes[lane]:
 				run_slot.call(slot)
-		var group := WorkerThreadPool.add_group_task(lane_job, lanes.size(), -1, false, "StreetProps")
-		WorkerThreadPool.wait_for_group_task_completion(group)
+		if OS.get_processor_count() <= 2:
+			for lane in lanes.size():
+				lane_job.call(lane)
+		else:
+			var group := WorkerThreadPool.add_group_task(lane_job, lanes.size(), -1, true, "StreetProps")
+			WorkerThreadPool.wait_for_group_task_completion(group)
 	if abort != null and abort.requested:
 		for h in holders:
 			h.free()
@@ -742,8 +746,12 @@ static func _barriers(root: Node3D, data: LocationData, ground: GroundTruth,
 		var cjob := func(c: int) -> void:
 			parts[c] = _barrier_chunk(data.barriers, n * c / BARRIER_CHUNKS, n * (c + 1) / BARRIER_CHUNKS,
 				ground, m2u, piece, roads, decks, shore, has_quays, models, stairs, statues)
-		var g := WorkerThreadPool.add_group_task(cjob, BARRIER_CHUNKS, -1, false, "Barriers")
-		WorkerThreadPool.wait_for_group_task_completion(g)
+		if OS.get_processor_count() <= 2:
+			for c in BARRIER_CHUNKS:
+				cjob.call(c)
+		else:
+			var g := WorkerThreadPool.add_group_task(cjob, BARRIER_CHUNKS, -1, true, "Barriers")
+			WorkerThreadPool.wait_for_group_task_completion(g)
 		bufs = parts[0][0]
 		total_m = float(parts[0][1])
 		for c in range(1, BARRIER_CHUNKS):

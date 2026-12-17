@@ -28,16 +28,29 @@ const VERSION := 1
 static func run(preset: int) -> void:
 	# Overlap independent prewarm work (terrain texture arrays, PBR maps,
 	# and Ultra car meshes) so BuildPrewarm finishes before GroundTruth starts.
-	var terrain_task := WorkerThreadPool.add_task(func() -> void:
-		TerrainTextures.arrays(TerrainTextures.size_for(preset)), true, "TerrainTexPrewarm")
+	# This runs on a pool thread: waiting there on sub-tasks queued in the
+	# same pool deadlocks when the pool has one thread (single-core
+	# emulator), so there the work runs inline instead.
+	var direct := OS.get_processor_count() <= 2
+	var terrain_task := -1
+	if direct:
+		TerrainTextures.arrays(TerrainTextures.size_for(preset))
+	else:
+		terrain_task = WorkerThreadPool.add_task(func() -> void:
+			TerrainTextures.arrays(TerrainTextures.size_for(preset)), true, "TerrainTexPrewarm")
 	var car_group := -1
 	if RenderQuality.ultra_desktop(preset):
 		var car_kinds := CarSpecs.KINDS.keys()
-		car_group = WorkerThreadPool.add_group_task(func(i: int) -> void:
+		var car_job := func(i: int) -> void:
 			var k := str(car_kinds[i])
 			CarModel.mesh(k, false)
 			CarModel.mesh(k, true)
-			CarModel.glass_shadow_mesh(k), car_kinds.size(), -1, false, "CarModelPrewarm")
+			CarModel.glass_shadow_mesh(k)
+		if direct:
+			for i in car_kinds.size():
+				car_job.call(i)
+		else:
+			car_group = WorkerThreadPool.add_group_task(car_job, car_kinds.size(), -1, true, "CarModelPrewarm")
 	# Fast keeps its prewarm small (albedo only); other maps load on demand.
 	var maps: Array[String] = ["diff"]
 	if preset > RenderSettings.Preset.FAST:
@@ -57,21 +70,27 @@ static func run(preset: int) -> void:
 		if jobs.has(key):
 			jobs[key] = true
 	var keys := jobs.keys()
-	var group := WorkerThreadPool.add_group_task(func(i: int) -> void:
+	var job := func(i: int) -> void:
 		var set_name := str(keys[i]).get_slice(":", 0)
 		var map_name := str(keys[i]).get_slice(":", 1)
 		if jobs[keys[i]]:
 			PbrTextures._set_tex(set_name, map_name, hi_res)
 		else:
-			PbrTextures._set_image(set_name, map_name, hi_res), keys.size(), -1, true, "BuildPrewarm")
-	WorkerThreadPool.wait_for_group_task_completion(group)
+			PbrTextures._set_image(set_name, map_name, hi_res)
+	if direct:
+		for i in keys.size():
+			job.call(i)
+	else:
+		var group := WorkerThreadPool.add_group_task(job, keys.size(), -1, true, "BuildPrewarm")
+		WorkerThreadPool.wait_for_group_task_completion(group)
 	if preset > RenderSettings.Preset.FAST:
 		FacadeTextures.prewarm(last.get("recipes", PackedStringArray()),
 			func(set_name: String, map_name: String) -> Image:
 				return PbrTextures._set_image(set_name, map_name, hi_res))
-	WorkerThreadPool.wait_for_task_completion(terrain_task)
-	if car_group >= 0:
-		WorkerThreadPool.wait_for_group_task_completion(car_group)
+	if not direct:
+		WorkerThreadPool.wait_for_task_completion(terrain_task)
+		if car_group >= 0:
+			WorkerThreadPool.wait_for_group_task_completion(car_group)
 
 ## Records what the build that just finished read, for the next launch.
 ## Not in headless runs (tests, tools), which keep no built world either.

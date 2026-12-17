@@ -913,11 +913,16 @@ static func _prepare_roofs(ground: GroundTruth, ctx: Dictionary,
 	var covers: Array = []
 	covers.resize(masses.size())
 	if _party != null and PartyWalls._native:
-		var group := WorkerThreadPool.add_group_task(func(i: int) -> void:
+		var job := func(i: int) -> void:
 			var md: Dictionary = masses[i]
 			if md.has("key"):
-				covers[i] = _party.ring_cover(md["ring"], str(md["key"])), masses.size(), -1, true, "RoofCovers")
-		WorkerThreadPool.wait_for_group_task_completion(group)
+				covers[i] = _party.ring_cover(md["ring"], str(md["key"]))
+		if OS.get_processor_count() <= 2:
+			for i in masses.size():
+				job.call(i)
+		else:
+			var group := WorkerThreadPool.add_group_task(job, masses.size(), -1, true, "RoofCovers")
+			WorkerThreadPool.wait_for_group_task_completion(group)
 	var jobs: Array = []
 	for i in masses.size():
 		var md: Dictionary = masses[i]

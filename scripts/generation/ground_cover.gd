@@ -419,8 +419,13 @@ static func _scatter(per: Dictionary, data: LocationData, ground: GroundTruth, m
 		_scatter_rows(local, j0, j1, steps, centre, grass, u2m, edge_clear, photo_road_clear,
 			seeds, reach, full_reach, sp, photo_cover, sampler, data, ground, mask, abort)
 		parts[s] = local
-	var g := WorkerThreadPool.add_group_task(job, strips, -1, false, "GroundCover")
-	WorkerThreadPool.wait_for_group_task_completion(g)
+	# One-thread pool: a group wait there deadlocks (see BuildPrewarm).
+	if OS.get_processor_count() <= 2:
+		for s in strips:
+			job.call(s)
+	else:
+		var g := WorkerThreadPool.add_group_task(job, strips, -1, true, "GroundCover")
+		WorkerThreadPool.wait_for_group_task_completion(g)
 	for s in strips:
 		var local: Dictionary = parts[s]
 		for k in KINDS:

@@ -249,7 +249,10 @@ static func _landmark_candidates(root: Node3D, data: LocationData, ground: Groun
 	nodes.resize(items.size())
 	ms_list.resize(items.size())
 	var wbg = load("res://scripts/generation/world_build_graph.gd") as GDScript
+	# The workers wait below: on a one-thread pool the waiting lane IS the
+	# pool, so the subtasks could never run — build inline there.
 	var parallel: bool = items.size() >= 4 and not wbg.force_serial \
+		and OS.get_processor_count() > 2 \
 		and OS.get_thread_caller_id() != OS.get_main_thread_id()
 	if parallel:
 		var workers := mini(items.size(), 4)

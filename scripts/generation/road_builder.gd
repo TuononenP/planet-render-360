@@ -99,15 +99,18 @@ static func build_roads(data: LocationData, ground: GroundTruth = null, abort: B
 	var t := Time.get_ticks_msec()
 	_roads(root, data, ground, abort)
 	t = StreetProps._lap(timings, "roads", t)
-	if OS.get_thread_caller_id() != OS.get_main_thread_id() and (abort == null or not abort.requested):
+	# The decal/kerb tasks wait below: on a one-thread pool the waiting lane
+	# IS the pool, so the subtasks could never run — build them inline there.
+	if OS.get_thread_caller_id() != OS.get_main_thread_id() and OS.get_processor_count() > 2 \
+			and (abort == null or not abort.requested):
 		var d_root := Node3D.new()
 		var k_root := Node3D.new()
 		var r_root := Node3D.new()
-		var td := WorkerThreadPool.add_task(func() -> void: RoadDecals.build(d_root, data, ground), false, "RoadDecals")
+		var td := WorkerThreadPool.add_task(func() -> void: RoadDecals.build(d_root, data, ground), true, "RoadDecals")
 		var tk := WorkerThreadPool.add_task(func() -> void:
 			PbrTextures.push_stage(MaterialLibrary._pbr_mats, 4)
 			KerbBuilder.build(k_root, data, ground)
-			PbrTextures.pop_stage(), false, "Kerbs")
+			PbrTextures.pop_stage(), true, "Kerbs")
 		RailBuilder.build(r_root, data, ground, abort)
 		WorkerThreadPool.wait_for_task_completion(td)
 		WorkerThreadPool.wait_for_task_completion(tk)
@@ -215,6 +218,15 @@ static func finish_of(line: Variant, surf: _Surface, m2u: float) -> String:
 static func _material(finish: String) -> Material:
 	if _mats.has(finish):
 		return _mats[finish] as Material
+	var m := _make_material(finish)
+	_mats[finish] = m
+	return m
+
+## A fresh, uncached material for `finish` (the creation _material
+## caches). StairBuilder's risers build their own from this instead of
+## duplicate()ing the tread material — a lane-side ShaderMaterial
+## duplicate() sync-reads unset shader defaults off the RenderingServer.
+static func _make_material(finish: String) -> Material:
 	var m: Material
 	match finish:
 		"paving", "sett", "gravel":
@@ -234,7 +246,6 @@ static func _material(finish: String) -> Material:
 			m = RoadPaint.material()
 		_:
 			m = RoadSurface.material(Color.html(FINISH_HEX["asphalt"]).srgb_to_linear())
-	_mats[finish] = m
 	return m
 
 static func _pbr(set_name: String, hex: String) -> Material:
@@ -332,8 +343,12 @@ static func _roads(root: Node3D, data: LocationData, ground: GroundTruth, abort:
 				continue
 			_road(own, data.roads[i], steps[i], m2u, surf, ground, junc, spans, abort, plan.by_road.get(i, {}), seeds[i])
 		parts[c] = own
-	var group := WorkerThreadPool.add_group_task(job, CHUNKS, -1, false, "Roads")
-	WorkerThreadPool.wait_for_group_task_completion(group)
+	if OS.get_processor_count() <= 2:
+		for c in CHUNKS:
+			job.call(c)
+	else:
+		var group := WorkerThreadPool.add_group_task(job, CHUNKS, -1, true, "Roads")
+		WorkerThreadPool.wait_for_group_task_completion(group)
 	t0 = StreetProps._lap(sub, "chunks", t0)
 	var batches := {}
 	for own in parts:

@@ -61,7 +61,7 @@ static func build_all(batches: Dictionary, plan: BridgeStructures.Plan, index: R
 		return
 	var wbg = load("res://scripts/generation/world_build_graph.gd") as GDScript
 	var chunks := mini(n, 4 if OS.is_debug_build() else 8)
-	if chunks <= 1 or wbg.force_serial:
+	if chunks <= 1 or wbg.force_serial or OS.get_processor_count() <= 2:
 		for s in active:
 			_build_one(batches, s, index, surf, m2u, roads)
 		return
@@ -71,7 +71,7 @@ static func build_all(batches: Dictionary, plan: BridgeStructures.Plan, index: R
 		for i in range(n * c / chunks, n * (c + 1) / chunks):
 			var own := {}
 			_build_one(own, active[i], index, surf, m2u, roads)
-			parts[i] = own, chunks, -1, false, "BridgeStructures")
+			parts[i] = own, chunks, -1, true, "BridgeStructures")
 	WorkerThreadPool.wait_for_group_task_completion(group)
 	for own in parts:
 		if own is Dictionary:

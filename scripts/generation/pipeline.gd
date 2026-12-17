@@ -1,31 +1,25 @@
 class_name GenerationPipeline
 extends Node
 
-## Staged, cancellable location-generation pipeline.
-## Stage 0 fetches a real DEM mosaic (DemFetcher 3x3 z14, z12 fallback)
-## and falls back to a deterministic procedural DEM when offline or on
-## error; both normalise into the same true-metre LocationData (T1.3).
-##
+## Staged, cancellable location-generation pipeline. Stage 0 fetches a
+## real DEM mosaic (DemFetcher 3x3 z14, z12 fallback), else a deterministic
+## procedural DEM; both normalise into the same LocationData (T1.3).
 ## Fetcher fallbacks log with print (a push_warning backtrace read as an
-## engine error) and are recorded in `degraded` -> LocationData.data_notes.
+## engine error) and land in `degraded` -> LocationData.data_notes.
 
 signal stage_changed(index: int, label: String, state: String)
 signal progress_changed(fraction: float, label: String)
-## Work done inside a stage, for its loading row and the overall bar:
-## `done` of `total` units (imagery tiles).
+## Work done inside a stage (`done` of `total` units), for its loading row.
 signal stage_progress(index: int, done: int, total: int)
-## How long an overlapped layer's fetch really took, from its own start
-## (the stage row only waits for what is left of it, often nothing).
+## How long an overlapped layer's fetch really took, from its own start.
 signal stage_took(index: int, seconds: float)
 signal finished(data: LocationData)
 signal cancelled
 signal degraded_layer(layer: String)
-## A layer arrived, but from a saved or reduced source: `detail` is the
-## short text for its loading row ("Nearby · 450 m", "Offline copy"). When
-## `partial` the layer is also noted as degraded, after this signal.
+## A layer arrived from a saved/reduced source: `detail` is its row text;
+## when `partial` it is also noted degraded, after this signal.
 signal layer_detail(layer: String, detail: String, partial: bool)
-## The data as it stands after a stage, for the loading preview
-## (heights + imagery after 0, buildings after 2). Read-only for listeners.
+## Data as it stands after a stage, for the loading preview. Read-only.
 signal stage_data(index: int, data: LocationData)
 
 ## One stage per live data source, named as the design system names
@@ -329,7 +323,7 @@ func _join_prewarm() -> void:
 
 func _join_ground() -> void:
 	if _ground_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_ground_task)
+		FrameTask.join_pumped(_ground_task)
 		_ground_task = -1
 
 var _ground_ms := {}
@@ -498,6 +492,10 @@ func run(lat: float, lon: float, place_name_override: String = "",
 	_farfield.textures = not warm_only
 	# A streamed stretch has no world on disk to load (WorldCache.pack_wanted).
 	if not warm_only and (background or not WorldCache.prefetch(lat, lon, data.quality_preset, data.season)):
+		# Previous prewarm may hold the pool: wait by frames, never a blocking join.
+		while _prewarm_task >= 0 and not WorkerThreadPool.is_task_completed(_prewarm_task):
+			WorldCache.pump_prefetch(_load_pump_us())
+			await get_tree().process_frame
 		_join_prewarm()
 		var preset := data.quality_preset
 		_prewarm_task = WorkerThreadPool.add_task(func() -> void: BuildPrewarm.run(preset),
@@ -926,6 +924,8 @@ func _await_osm(data: LocationData) -> void:
 			return
 	_mark("registers")
 	if not warm_only:
+		while _ground_task >= 0 and not WorkerThreadPool.is_task_completed(_ground_task):
+			await get_tree().process_frame
 		_start_ground(data)
 	await _await_far_city(data)
 	_mark("far city")
