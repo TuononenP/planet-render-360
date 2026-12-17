@@ -26,7 +26,7 @@ current wording in App Store Connect and the Play Console before submitting.
 | Android: AAB and size | Play takes `.aab`; the preset now uses Gradle (`gradle_build/use_gradle_build=true`, `export_format=1`) with the build template installed in `android/` (gitignored, local only). A measured local AAB is 459,778,412 bytes (~438 MiB, unsigned export): Godot puts game data in an install-time asset pack automatically (`assetPackInstallTime`), so the base module stays tiny and the pack carries nearly everything — inside Play's limits (500 MB base module, 1.5 GB per asset pack) with no plugin. What remains is the >200 MB cellular-download prompt: trimming tilepacks/snapshots to download on first use could get under it (see below). |
 | Apple developer and Play developer accounts, signing keys, app records | Outside the repository. |
 | iOS: Increased Memory Limit capability | The iOS preset asks for `com.apple.developer.kernel.increased-memory-limit` (`entitlements/increased_memory_limit`), which lets a city stay open on 6 GB iPhones instead of being ended for memory. Turn on "Increased Memory Limit" for the App ID in the Apple Developer portal, or automatic signing cannot make a profile that carries it. |
-| Version numbers | `version/name`, `version/code`, `short_version` and `version` in `export_presets.cfg`, and the `version` input of both workflows, are typed by hand. Releases are tagged `v<version>` (first release: `v1.0.0`). |
+| Version numbers | `version/name`, `version/code`, `short_version` and `version` in `export_presets.cfg`, and the `version` input of both workflows, are typed by hand. Releases are tagged `v<version>` (first release: `v1.0.1`). |
 
 ## Draft declarations
 
