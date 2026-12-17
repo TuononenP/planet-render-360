@@ -3,31 +3,288 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Planet Render 360</title>
-<meta name="description" content="Pick any point on Earth and look around it in 360°, built on your device from free public data.">
+<title>Planet Render 360 — Any point on Earth, in 360°</title>
+<meta name="description" content="Pick any point on Earth and look around it in 360°, built on your device from free public data. Walk streets, fly the drone view, move the sun, and capture photos and video. No account, no advertising, no tracking.">
+<meta name="theme-color" content="#0b1019">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Planet Render 360 — Any point on Earth, in 360°">
+<meta property="og:description" content="Pick a place and the app builds it around you from real terrain, imagery and weather. Turn, walk or fly, and move the sun through the day and the seasons.">
+<meta property="og:image" content="https://planet-render-360.pages.dev/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="pr360-mark-dark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="page">
-  <a class="brand" href="./" aria-label="Planet Render 360">
-    <img class="on-dark" src="pr360-wordmark-dark.svg" alt="Planet Render 360" width="901" height="200">
-    <img class="on-light" src="pr360-wordmark-light.svg" alt="" width="901" height="200">
-  </a>
+<header class="site-header">
+  <div class="wrap brand-row">
+    <a class="brand" href="./" aria-label="Planet Render 360 home">
+      <img class="on-dark" src="pr360-wordmark-dark.svg" alt="Planet Render 360" width="901" height="200">
+      <img class="on-light" src="pr360-wordmark-light.svg" alt="" width="901" height="200">
+    </a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="#places">Places</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/TuononenP/planet-render-360">Source</a>
+      <a href="https://github.com/TuononenP/planet-render-360/issues">Issues</a>
+    </nav>
+  </div>
+</header>
 
-  <h1>Any point on Earth, in 360°.</h1>
-  <p class="lede">Pick a place and the app builds it around you from real terrain, imagery and weather. Then turn, walk or fly, and move the sun through the day and the seasons.</p>
-  <p>Everything is built on your device from free public data. There is no account, no advertising and no tracking.</p>
+<main>
+  <section class="hero-home">
+    <img class="hero-bg" src="img/05b-view360-interlaken-desktop.jpg" alt="" width="1280" height="800">
+    <div class="hero-shade" aria-hidden="true"></div>
+    <div class="wrap hero-inner">
+      <div class="hero-card glass">
+        <p class="kicker">3D places from free public data</p>
+        <h1>Any point on Earth, in 360°.</h1>
+        <p class="lede">Pick a place and the app builds it around you from real terrain, imagery and weather. Then turn, walk or fly, and move the sun through the day and the seasons.</p>
+        <p>Everything is built on your device from free public data. There is no account, no advertising and no tracking.</p>
+        <p class="meta">239 capital snapshots bundled · 24 curated presets · 1,698 landmarks</p>
+        <div class="btn-row">
+          <a class="btn primary" href="#places">Explore places</a>
+          <a class="btn" href="privacy.html">How privacy works</a>
+          <a class="btn" href="https://github.com/TuononenP/planet-render-360">Source on GitHub</a>
+        </div>
+      </div>
+    </div>
+  </section>
 
-  <ul class="links">
-    <li><a class="primary" href="privacy.html">Privacy</a></li>
-    <li><a href="https://github.com/TuononenP/planet-render-360">Source on GitHub</a></li>
-    <li><a href="https://github.com/TuononenP/planet-render-360/issues">Report an issue</a></li>
-  </ul>
+  <div class="wrap">
+    <section class="section-home rv">
+      <p class="kicker">Start anywhere</p>
+      <h2>Search the world, or open it offline</h2>
+      <p class="lede">Type a place name or drop a pin anywhere on Earth. Capitals and territories ship with the app, so 239 places open with no connection at all. Everything else streams in from free public map data.</p>
+      <div class="feature">
+        <div class="feature-text">
+          <h3>Pick a place</h3>
+          <p>Begin from 24 curated views — Paris, Interlaken, Banff, Tokyo, Venice and more — or search any name on the planet. The picker shows what is bundled on your device before you commit to a download.</p>
+          <p>Live search runs through OpenStreetMap services named in the privacy policy. Nothing about you leaves the device except the place you asked for.</p>
+        </div>
+        <figure class="shot phone">
+          <img src="img/01-picker-phone.jpg" alt="Place picker on a phone, listing bundled places by region" width="390" height="844" loading="lazy">
+          <figcaption>The place picker, offline-capable for bundled capitals</figcaption>
+        </figure>
+      </div>
+    </section>
 
-  <footer>
-    <p>Map data © OpenStreetMap contributors. Other sources and licences are listed under Settings → About in the app and in the project’s NOTICE file.</p>
-  </footer>
+    <section class="section-home rv">
+      <p class="kicker">Move through it</p>
+      <h2>Look around, walk the streets, rise above them</h2>
+      <div class="feature flip">
+        <div class="feature-text">
+          <h3>Three ways to be there</h3>
+          <p>Stand in a square and turn through a full 360° view. Drop to street level and walk, with trams, buses and boats moving around you. Rise into the drone view to see the whole neighbourhood at once.</p>
+          <p>Landmarks are modelled in 3D — towers, bridges, domes and harbours — standing on real terrain with satellite imagery, weather and seasons folded in.</p>
+        </div>
+        <figure class="shot phone">
+          <img src="img/05-view360-interlaken-phone.jpg" alt="360 degree view over Interlaken and its lakes on a phone" width="390" height="844" loading="lazy">
+          <figcaption>Looking around Interlaken, Switzerland</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section-home rv">
+      <p class="kicker">Time and weather</p>
+      <h2>Move the sun through the day and the seasons</h2>
+      <p class="lede">Scrub the hour and watch shadows sweep the streets. Follow the year from spring light to winter snow, with live weather for the place you opened.</p>
+      <div class="feature">
+        <div class="feature-text">
+          <h3>History, light and sky</h3>
+          <p>The time controls reach from the present back through the day and the year, so the same square can be dawn in January or dusk in July. Weather follows the real forecast for your viewpoint.</p>
+          <p>Stars come out after dark. Window lights switch on. The place you saved yesterday looks different tonight, because the sky is computed, not faked.</p>
+        </div>
+        <figure class="shot">
+          <img src="img/04b-history-desktop.jpg" alt="Time controls over a desktop view of a historic European square" width="1280" height="800" loading="lazy">
+          <figcaption>Time controls on desktop</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section-home rv">
+      <p class="kicker">Capture</p>
+      <h2>Save the view as a photo or a film</h2>
+      <div class="feature flip">
+        <div class="feature-text">
+          <h3>Photo mode and video recorder</h3>
+          <p>Frame the shot, stamp it with place and time if you like, and save a full-resolution still. Or record a slow cinematic pan across the skyline as a video file you keep.</p>
+          <p>Exports stay on your device. No upload, no watermark, no account.</p>
+        </div>
+        <figure class="shot">
+          <img src="img/07-viewer-tools-desktop.jpg" alt="Viewer tools and photo capture panel over a desktop city view" width="1280" height="800" loading="lazy">
+          <figcaption>Viewer tools, ready to capture</figcaption>
+        </figure>
+      </div>
+      <figure class="shot rv" style="margin-top: var(--space-8)">
+        <img src="img/helsinki.jpg" alt="Helsinki harbour and cathedral in the app's desktop view" width="1600" height="1004" loading="lazy">
+        <figcaption>Helsinki, built from bundled snapshot data</figcaption>
+      </figure>
+    </section>
+
+    <section class="section-home rv" id="places">
+      <p class="kicker">Curated presets</p>
+      <h2>Start from a preset</h2>
+      <p class="lede">Twenty-four opening views, from Alpine lakes to island skylines. Bundled capitals open offline. Select any card to see it larger.</p>
+      <div class="gallery">
+        <button class="preset-card glass" type="button" data-full="img/presets/paris.jpg" data-title="Paris, France">
+          <img src="img/presets/paris.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Paris</span><span class="card-place">Paris, France</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/05b-view360-interlaken-desktop.jpg" data-title="Interlaken, Switzerland">
+          <img src="img/presets/alps.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Alps</span><span class="card-place">Interlaken, Switzerland</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/banff.jpg" data-title="Banff, Canada">
+          <img src="img/presets/banff.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Banff</span><span class="card-place">Banff, Canada</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/big_sur.jpg" data-title="Big Sur, United States">
+          <img src="img/presets/big_sur.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Big Sur</span><span class="card-place">Big Sur, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/tokyo.jpg" data-title="Tokyo, Japan">
+          <img src="img/presets/tokyo.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Tokyo</span><span class="card-place">Tokyo, Japan</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/new_york.jpg" data-title="New York, United States">
+          <img src="img/presets/new_york.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">New York</span><span class="card-place">New York, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/new_york_midtown.jpg" data-title="Midtown Manhattan, United States">
+          <img src="img/presets/new_york_midtown.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Midtown</span><span class="card-place">Midtown Manhattan, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/central_park.jpg" data-title="Central Park, New York, United States">
+          <img src="img/presets/central_park.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Central Park</span><span class="card-place">Central Park, New York, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/stockholm.jpg" data-title="Stockholm, Sweden">
+          <img src="img/presets/stockholm.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Stockholm</span><span class="card-place">Stockholm, Sweden</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/monaco.jpg" data-title="Monaco">
+          <img src="img/presets/monaco.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Monaco</span><span class="card-place">Monaco</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/dubai.jpg" data-title="Dubai, United Arab Emirates">
+          <img src="img/presets/dubai.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Dubai</span><span class="card-place">Dubai, United Arab Emirates</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/london.jpg" data-title="London, United Kingdom">
+          <img src="img/presets/london.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">London</span><span class="card-place">London, United Kingdom</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/rome.jpg" data-title="Rome, Italy">
+          <img src="img/presets/rome.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Rome</span><span class="card-place">Rome, Italy</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/venice.jpg" data-title="Venice, Italy">
+          <img src="img/presets/venice.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Venice</span><span class="card-place">Venice, Italy</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/seoul.jpg" data-title="Seoul, South Korea">
+          <img src="img/presets/seoul.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Seoul</span><span class="card-place">Seoul, South Korea</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/san_francisco.jpg" data-title="San Francisco, United States">
+          <img src="img/presets/san_francisco.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">San Francisco</span><span class="card-place">San Francisco, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/helsinki.jpg" data-title="Helsinki, Finland">
+          <img src="img/presets/helsinki.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Helsinki</span><span class="card-place">Helsinki, Finland</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/espoo.jpg" data-title="Espoo, Finland">
+          <img src="img/presets/espoo.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Espoo</span><span class="card-place">Espoo, Finland</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/turku.jpg" data-title="Turku, Finland">
+          <img src="img/presets/turku.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Turku</span><span class="card-place">Turku, Finland</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/miami.jpg" data-title="Miami, United States">
+          <img src="img/presets/miami.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Miami</span><span class="card-place">Miami, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/miami_beach.jpg" data-title="Miami Beach, United States">
+          <img src="img/presets/miami_beach.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Miami Beach</span><span class="card-place">Miami Beach, United States</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/bangkok.jpg" data-title="Bangkok, Thailand">
+          <img src="img/presets/bangkok.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Bangkok</span><span class="card-place">Bangkok, Thailand</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/amsterdam.jpg" data-title="Amsterdam, The Netherlands">
+          <img src="img/presets/amsterdam.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Amsterdam</span><span class="card-place">Amsterdam, The Netherlands</span></span>
+        </button>
+        <button class="preset-card glass" type="button" data-full="img/presets/singapore.jpg" data-title="Singapore">
+          <img src="img/presets/singapore.jpg" alt="" width="320" height="200" loading="lazy">
+          <span class="card-text"><span class="card-name">Singapore</span><span class="card-place">Singapore</span></span>
+        </button>
+      </div>
+    </section>
+  </div>
 </main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Map data © OpenStreetMap contributors. Other sources and licences are listed under Settings → About in the app and in the project’s NOTICE file.</p>
+    <nav class="site-nav" aria-label="Footer">
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/TuononenP/planet-render-360">Source</a>
+      <a href="https://github.com/TuononenP/planet-render-360/issues">Report an issue</a>
+    </nav>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lightbox-title">
+  <img id="lightbox-img" src="" alt="" width="1280" height="800">
+  <div class="lightbox-bar">
+    <p id="lightbox-title"></p>
+    <button class="lightbox-close" type="button" id="lightbox-close">Close</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var revealEls = document.querySelectorAll(".rv");
+  if (reduced || !("IntersectionObserver" in window)) {
+    revealEls.forEach(function (el) { el.classList.add("in"); });
+  } else {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    revealEls.forEach(function (el) { io.observe(el); });
+  }
+
+  var dialog = document.getElementById("lightbox");
+  var dialogImg = document.getElementById("lightbox-img");
+  var dialogTitle = document.getElementById("lightbox-title");
+  var closeBtn = document.getElementById("lightbox-close");
+  document.querySelectorAll(".preset-card").forEach(function (card) {
+    card.addEventListener("click", function () {
+      dialogImg.src = card.getAttribute("data-full");
+      dialogImg.alt = card.getAttribute("data-title") || "";
+      dialogTitle.textContent = card.getAttribute("data-title") || "";
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+    });
+  });
+  closeBtn.addEventListener("click", function () { dialog.close(); });
+  dialog.addEventListener("click", function (event) {
+    if (event.target === dialog) { dialog.close(); }
+  });
+})();
+</script>
 </body>
 </html>
