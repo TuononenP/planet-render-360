@@ -261,7 +261,7 @@ func _exit_tree() -> void:
 ## without leaving the tree.
 func _join_thumbs() -> void:
 	if _thumb_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_thumb_task)
+		FrameTask.join_pumped(_thumb_task)
 		_thumb_task = -1
 
 func _notification(what: int) -> void:

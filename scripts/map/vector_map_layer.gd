@@ -90,7 +90,7 @@ func _join_tasks() -> void:
 	_cancel[0] = true
 	_task_queue.clear()
 	for id in _tasks.values():
-		WorkerThreadPool.wait_for_task_completion(int(id))
+		FrameTask.join_pumped(int(id))
 	_tasks.clear()
 
 ## Data zoom for a picker zoom.

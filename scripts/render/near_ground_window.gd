@@ -83,15 +83,17 @@ func tick(eye: Vector2, agl_u: float) -> void:
 	_task = WorkerThreadPool.add_task(_draw.bind(_raster, _data, _n, _box, _size_u), false, "NearGroundWindow")
 
 ## Waits for a map in progress (a new place is about to replace this one).
+## Serves render flushes while waiting: the draw may queue behind pool
+## work whose texture saves need main-thread flushes.
 func stop() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 
 ## A window dropped with a map in progress still joins its task.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 
 ## Static, so a running job holds nothing of a window that has gone away.

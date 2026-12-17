@@ -371,7 +371,7 @@ func tick(eye: Vector3, agl_u: float) -> void:
 ## Waits for a bake in progress (the world is about to go).
 func stop() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 	if _tex != null:
 		RenderingServer.global_shader_parameter_set("street_heights_rect", Vector4.ZERO)
@@ -379,7 +379,7 @@ func stop() -> void:
 ## A carpet dropped with a bake in progress still joins its task.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 
 ## Ground heights (units) on a HEIGHT_TEXELS grid of `span` around the

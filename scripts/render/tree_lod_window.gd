@@ -95,10 +95,11 @@ func _write(preset: int) -> void:
 		_writing = {}
 
 ## Waits out a running assignment and drops any half-written one (world
-## replaced or view closing).
+## replaced or view closing). Serves render flushes while waiting: the
+## assignment may queue behind pool work that needs main-thread flushes.
 func stop() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
 		_task = -1
 	_result = {}
 	_todo.clear()
@@ -108,4 +109,4 @@ func stop() -> void:
 func _notification(what: int) -> void:
 	# Inline, not stop(): a RefCounted's methods are gone by PREDELETE.
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		FrameTask.join_pumped(_task)
