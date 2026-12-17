@@ -105,6 +105,7 @@ func _fit_content_scale() -> void:
 	win.content_scale_factor = Responsive.content_scale_factor(Vector2(win.size), Responsive.points_scale())
 
 func _ready() -> void:
+	FrameTask._main_tid = OS.get_thread_caller_id()
 	# Before anything reads user://: bring the data across from Godot's
 	# default user directory the first time the app runs from its own.
 	UserDirMigration.run()

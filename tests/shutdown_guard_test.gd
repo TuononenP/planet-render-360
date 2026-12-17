@@ -14,7 +14,8 @@ extends SceneTree
 ##  - HTTPRequest: parented (add_child), so exit tree cancels it
 ## Fork-join scripts (JOINED_IN_CALL) wait for every task they add before
 ## the adding call returns, so no task can outlive a caller to need the
-## PREDELETE join; they must still wait (wait_for_). Static-only owners
+## PREDELETE join; they must still wait (wait_for_ or FrameTask.join_pumped,
+## which wraps it). Static-only owners
 ## (JOINED_ON_EXIT) have no instance to get PREDELETE: they wait for the
 ## task when the tree exits (tree_exiting) instead.
 
@@ -57,7 +58,11 @@ func _run() -> void:
 				var token := need
 				if need == "NOTIFICATION_PREDELETE" and path in JOINED_ON_EXIT:
 					token = "tree_exiting.connect("
-				if not code.contains(token):
+				var satisfied := code.contains(token)
+				if need == "wait_for_":
+					satisfied = satisfied or code.contains("join_pumped(") \
+						or code.contains("join_group_pumped(")
+				if not satisfied:
 					failures.append("%s creates %s but lacks %s: %s"
 						% [path, "/".join(creates), need, rule[2]])
 	if files.is_empty():
