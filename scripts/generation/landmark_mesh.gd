@@ -441,7 +441,10 @@ func append_to_batch(batch: MassBatch, key: String) -> void:
 ## `<prefix><key>`; returns the instances in registration order.
 ## `keep` stores each surface's arrays (MeshArrays) for meshes a later
 ## merge reads, which would otherwise wait on a server read-back each.
-func commit(parent: Node3D, prefix: String = "", keep: bool = false) -> Array[MeshInstance3D]:
+## Meshes keep their CPU arrays by default: landmark bake reads surfaces
+## back on build lanes, and a mesh without kept arrays sync-reads from the
+## RenderingServer there (see MeshArrays.surface).
+func commit(parent: Node3D, prefix: String = "", keep: bool = true) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
 	for k in _order:
 		var s: Surf = _surfs[k]

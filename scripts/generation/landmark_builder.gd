@@ -61,6 +61,54 @@ static func model_root(root: Node3D) -> Node3D:
 const StoSetBridges = preload("res://scripts/generation/landmarks/sweden_stockholm/bridges/sto_set_bridges.gd")
 const HelsinkiCathedral =preload("res://scripts/generation/landmarks/finland_helsinki/landmark_fh_cathedral.gd")
 
+## Clones a template subtree without Node.duplicate(): duplicate's
+## property copy asks the RenderingServer synchronously for instance
+## shader-parameter defaults (instance_geometry_get_shader_parameter_
+## default_value), and that sync wait on a worker thread can deadlock
+## the build against the render pump task. Templates are plain
+## Node3D/MeshInstance3D trees (no scripts), so copy transform, mesh,
+## shadow and materials directly; anything else falls back to duplicate.
+static func _clone(src: Node) -> Node:
+	var dst: Node3D
+	if src is MeshInstance3D:
+		var smi := src as MeshInstance3D
+		var mi := MeshInstance3D.new()
+		mi.mesh = smi.mesh
+		dst = mi
+	elif src is GeometryInstance3D:
+		# MultiMesh/lights/particles parts: same class, not a plain Node3D
+		# (the geometry copies below cast dst back to GeometryInstance3D).
+		dst = ClassDB.instantiate(src.get_class()) as Node3D
+		if src is MultiMeshInstance3D and dst is MultiMeshInstance3D:
+			(dst as MultiMeshInstance3D).multimesh = \
+				(src as MultiMeshInstance3D).multimesh
+	elif src is Node3D:
+		dst = Node3D.new()
+	else:
+		return src.duplicate(0)
+	dst.name = src.name
+	var s3 := src as Node3D
+	dst.position = s3.position
+	dst.rotation = s3.rotation
+	dst.scale = s3.scale
+	dst.visible = s3.visible
+	if src is GeometryInstance3D:
+		var sg := src as GeometryInstance3D
+		var dg := dst as GeometryInstance3D
+		dg.cast_shadow = sg.cast_shadow
+		dg.layers = sg.layers
+		dg.material_override = sg.material_override
+		if src is MeshInstance3D:
+			var sm := (src as MeshInstance3D).mesh
+			if sm != null:
+				for i in sm.get_surface_count():
+					var m: Material = sg.get_surface_override_material(i)
+					if m != null:
+						dg.set_surface_override_material(i, m)
+	for child in src.get_children():
+		dst.add_child(_clone(child))
+	return dst
+
 static func build(type: String) -> Node3D:
 	if DisplayServer.get_name() == "headless":
 		return _build_fresh(type)
@@ -68,14 +116,14 @@ static func build(type: String) -> Node3D:
 	_template_mutex.lock()
 	if _template_cache.has(ckey):
 		var tpl: Node3D = _template_cache[ckey]
-		var copy := tpl.duplicate(0) as Node3D
+		var copy := _clone(tpl) as Node3D
 		_template_mutex.unlock()
 		return copy
 	_template_mutex.unlock()
 	var root := _build_fresh(type)
 	_template_mutex.lock()
 	if not _template_cache.has(ckey):
-		_template_cache[ckey] = root.duplicate(0)
+		_template_cache[ckey] = _clone(root)
 		_template_order.append(ckey)
 		while _template_order.size() > TEMPLATE_CACHE_MAX:
 			var old_key: String = _template_order.pop_front()

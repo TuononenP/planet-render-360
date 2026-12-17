@@ -304,7 +304,9 @@ static func restore_cached(world: Node) -> void:
 					if mat == null or mat.albedo_texture == null:
 						continue
 					var tex := mat.albedo_texture
-					var probe := tex.get_image()
+					# Probe only on the main thread: a worker-thread read-back
+					# can deadlock the render pump task (see build_location).
+					var probe: Image = tex.get_image() if OS.get_thread_caller_id() == OS.get_main_thread_id() else null
 					if (probe == null or probe.is_empty()) and tex.has_meta("impostor_image"):
 						var img := tex.get_meta("impostor_image") as Image
 						if img != null and not img.is_empty():

@@ -26,6 +26,10 @@ const LEAF_SIZE := 1024
 const BARK_SIZE := Vector2i(512, 1024)
 
 static var _textures: Dictionary = {}
+## Source images behind _textures, for callers that need pixels without
+## a GPU read-back (Texture2D.get_image from a worker thread can deadlock
+## the render pump task; see View360.build_location).
+static var _images: Dictionary = {}
 static var _mutex := Mutex.new()
 
 ## Leaf atlas texture (RGBA, coverage-preserving mipmaps).
@@ -41,8 +45,23 @@ static func bark_normal(kind: String) -> Texture2D:
 
 ## Imported (export-safe) image for `path`, or null when the asset is
 ## missing; VRAM-compressed at import, decompressed here on load.
+## A duplicate of the source image behind a _cached texture name
+## ("leaf_<kind>", "bark_<kind>", "bark_<kind>_n"), or null if that
+## texture was never made. Callers mutate the copy freely.
+static func cached_image(name: String) -> Image:
+	_mutex.lock()
+	var img := _images.get(name) as Image
+	_mutex.unlock()
+	return img.duplicate() if img != null else null
+
 static func load_image(path: String) -> Image:
 	if not ResourceLoader.exists(path):
+		return null
+	# Texture2D.get_image is a synchronous RenderingServer read-back: from a
+	# worker lane it waits for a flush only the render pump task runs, and a
+	# captured pump deadlocks the build. Off the main thread, miss instead;
+	# every caller falls back to the CPU painters.
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
 		return null
 	var tex := ResourceLoader.load(path) as Texture2D
 	if tex == null:
@@ -67,6 +86,9 @@ static func _cached(name: String, painter: Callable, alpha_cut: bool) -> Texture
 	img.generate_mipmaps()
 	if alpha_cut:
 		preserve_coverage(img, 0.5)
+	_mutex.lock()
+	_images[name] = img
+	_mutex.unlock()
 	var tex := ImageTexture.create_from_image(img)
 	_mutex.lock()
 	if _textures.has(name):

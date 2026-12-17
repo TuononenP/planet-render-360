@@ -48,11 +48,24 @@ static func paint(sp: String, bare: bool, res: float = 1.0) -> Image:
 	var s := TreeSpecies.spec(sp)
 	var bufs: Array = TreeMeshLibrary.bufs(sp, 0, bare)
 	var leaf_kind := "twigs" if bare else str(s["leaf"])
-	var leaf_img := FoliageTextures.leaf(leaf_kind).get_image()
+	var leaf_img: Image = FoliageTextures.cached_image("leaf_" + leaf_kind)
+	if leaf_img == null:
+		# Fills the _images cache (CPU paint on worker lanes); never read
+		# back with get_image, a sync RenderingServer call (see
+		# FoliageTextures.load_image).
+		FoliageTextures.leaf(leaf_kind)
+		leaf_img = FoliageTextures.cached_image("leaf_" + leaf_kind)
+	if leaf_img == null:
+		leaf_img = FoliageTextures.paint_leaf(leaf_kind, 0.5)
 	if leaf_img.is_compressed():
 		leaf_img.decompress()
 	leaf_img.clear_mipmaps()
-	var bark_img := FoliageTextures.bark_albedo(str(s["bark"])).get_image()
+	var bark_img: Image = FoliageTextures.cached_image("bark_" + str(s["bark"]))
+	if bark_img == null:
+		FoliageTextures.bark_albedo(str(s["bark"]))
+		bark_img = FoliageTextures.cached_image("bark_" + str(s["bark"]))
+	if bark_img == null:
+		bark_img = FoliageTextures.paint_bark(str(s["bark"]), 0.5)[0]
 	bark_img.clear_mipmaps()
 	var bark_lum := (TreeSpecies.BARK_TINT.get(str(s["bark"]), Color(0.4, 0.35, 0.3)) as Color).get_luminance()
 	var px := PackedFloat32Array()

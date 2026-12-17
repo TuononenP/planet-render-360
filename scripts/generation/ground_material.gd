@@ -243,7 +243,12 @@ static func photo_gain(photo: Texture2D, rect: Rect2) -> float:
 	return photo_gain_image(_image_of(photo), rect)
 
 static func _image_of(photo: Texture2D) -> Image:
-	return photo.get_image() if photo != null else null
+	# get_image is a sync RenderingServer read-back; from a build lane it can
+	# deadlock against a captured render pump. Callers treat null as
+	# "no gain measurement" (gain 1.0 / default ceiling).
+	if photo == null or OS.get_thread_caller_id() != OS.get_main_thread_id():
+		return null
+	return photo.get_image()
 
 static func ground_ceiling_image(img: Image, rect: Rect2, gain: float, cmap: Image) -> float:
 	if img == null or img.is_empty() or img.is_compressed() or cmap == null:
