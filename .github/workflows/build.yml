@@ -35,7 +35,7 @@ permissions:
 env:
   # Manual runs pass the version input; a tag push has no inputs, so the
   # version comes from the tag name (v1.0.1 -> 1.0.1).
-  VERSION: ${{ inputs.version || replace(github.ref_name, 'v', '') }}
+  VERSION: ${{ inputs.version || join(split(github.ref_name, 'v'), '') }}
   # BUILD_NUMBER is set by each job's first step: the plain workflow
   # run number (1, 2, 3, ...). TestFlight needs a higher build number
   # on every upload for a version, and App Store Connect only allows
