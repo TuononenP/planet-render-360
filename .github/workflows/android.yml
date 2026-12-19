@@ -1,13 +1,16 @@
-# Manual Android build: Actions → Android → Run workflow.
+# Android build. Manual dispatch builds the sideload .apk (debug-signed
+# with a throwaway key when no release secrets are set). A version tag
+# push (v*, same tag as the Apple release) instead builds the signed
+# .aab via tools/build_play_aab.sh and uploads it to the Google Play
+# internal track via tools/play_upload.py (service-account secret
+# GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the release environment).
 # Signing material lives in the `release` environment's secrets (see README,
 # "Building releases"); nothing secret is committed to this public repo.
-# The .apk is for sideloading/direct distribution: Google Play requires
-# an .aab, which this workflow does not produce. A release build without
-# the keystore secrets fails; the debug build type is signed with a
-# throwaway debug key.
 name: Android
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
@@ -41,8 +44,16 @@ jobs:
           # Map packs and OSM snapshots are Git LFS objects.
           lfs: true
 
-      - name: Compute build number
-        run: echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
+      - name: Compute build number and version
+        run: |
+          echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            echo "IS_TAG=true" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=${{ inputs.version }}" >> "$GITHUB_ENV"
+            echo "IS_TAG=false" >> "$GITHUB_ENV"
+          fi
 
       - uses: actions/setup-java@v6
         with:
@@ -93,7 +104,7 @@ jobs:
               echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore"
               echo "ANDROID_KEYSTORE_USER=$ANDROID_KEY_ALIAS"
             } >> "$GITHUB_ENV"
-          elif [ "${{ inputs.build_type }}" = "release" ]; then
+          elif [ "${{ inputs.build_type }}" = "release" ] || [ "$IS_TAG" = "true" ]; then
             echo "::error::A release build needs the ANDROID_KEYSTORE_* secrets in the release environment. Choose the debug build type for a sideload-only .apk."
             exit 1
           else
@@ -111,7 +122,8 @@ jobs:
       - name: Build native kernels (Android)
         run: tools/build_native.sh android
 
-      - name: Build Android app
+      - name: Build Android app (sideload .apk)
+        if: github.event_name == 'workflow_dispatch'
         env:
           # Scoped to this step only (not $GITHUB_ENV); falls back to the
           # debug keystore's password when no release secret is set.
@@ -125,11 +137,34 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dist"
           mv ../build/android/PlanetRender360.apk "$RUNNER_TEMP/dist/PlanetRender360-$VERSION-$BUILD_NUMBER.apk"
 
+      - name: Build Android app (.aab for Google Play)
+        if: github.event_name == 'push'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+        run: |
+          tools/build_play_aab.sh
+          mkdir -p "$RUNNER_TEMP/dist"
+          mv ../build/android/PlanetRender360.aab "$RUNNER_TEMP/dist/PlanetRender360-$VERSION-$BUILD_NUMBER.aab"
+
       - uses: actions/upload-artifact@v7
         with:
-          name: PlanetRender360-android-${{ inputs.version }}-${{ env.BUILD_NUMBER }}
-          path: ${{ runner.temp }}/dist/*.apk
+          name: PlanetRender360-android-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
+
+      - name: Upload to Google Play internal track
+        if: github.event_name == 'push'
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set in the release environment. Create a service account (Android Publisher API enabled, app release permission in Play Console) and paste its JSON key as that secret, then re-run."
+            exit 1
+          fi
+          python3 tools/play_upload.py \
+            --aab "$RUNNER_TEMP/dist/PlanetRender360-$VERSION-$BUILD_NUMBER.aab" \
+            --track internal \
+            --release-name "Planet Render $VERSION ($BUILD_NUMBER)"
 
       - name: Remove signing material and restore editor settings
         if: always()

@@ -23,7 +23,7 @@ if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
 fi
 export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
 export ANDROID_KEYSTORE_PASSWORD
-export ANDROID_KEYSTORE_USER="${ANDROID_KEY_ALIAS:-upload}"
+export ANDROID_KEYSTORE_USER="${ANDROID_KEYSTORE_USER:-${ANDROID_KEY_ALIAS:-upload}}"
 [ -f "$KEYSTORE_PATH" ] || { echo "Keystore not found: $KEYSTORE_PATH" >&2; exit 1; }
 
 . tools/version_stamp.sh
