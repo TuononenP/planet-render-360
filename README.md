@@ -133,7 +133,8 @@ environment and are never committed:
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` | App Store Connect API key (Admin role): iOS automatic signing, TestFlight upload, macOS notarization |
 | `MACOS_SIGN_IDENTITY` | e.g. `Developer ID Application: Name (TEAMID)` |
 | `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD` | the Developer ID certificate exported as `.p12` (`base64 -i cert.p12`) |
-| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` | Android release keystore (`base64 -i release.keystore`); without them a `release` run fails, and only the `debug` build type (a throwaway debug key) can be built. The `.apk` is sideload/direct distribution only — Google Play requires an `.aab`, which the workflow does not produce |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` | Android release keystore (`base64 -i release.keystore`); without them a `release` run (and any tag build) fails, and only the manual `debug` build type (a throwaway debug key) can be built. Manual runs build the sideload `.apk`; a `v*` tag build instead builds the `.aab` |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Google service-account key JSON (Android Publisher API enabled; the service account email needs app release permission in Play Console → Users and permissions). A `v*` tag build uploads its `.aab` to the Play internal track with `tools/play_upload.py`; without this secret the tag build fails at the upload step |
 
 The first TestFlight upload also needs an App Store Connect app record for
 `com.petrituononen.planetrender360`. The same scripts run locally:
@@ -146,7 +147,10 @@ tools/build_android.sh             # ../build/android/PlanetRender360.apk (needs
 
 Google Play builds use `tools/build_play_aab.sh` (signed `.aab` via the
 Gradle preset; `BUILD_NUMBER` must exceed every previously uploaded
-`version/code`, and `ANDROID_KEYSTORE_PATH` points at the upload keystore):
+`version/code`, and `ANDROID_KEYSTORE_PATH` points at the upload keystore).
+The Android workflow runs the same script on a `v*` tag push and uploads
+the result to the Play internal track automatically
+(`tools/play_upload.py`, service-account secret in the table above):
 
 ```sh
 BUILD_NUMBER=2 ANDROID_KEYSTORE_PATH=~/.local/share/planet-render-360/planet-render-360_android_upload.keystore tools/build_play_aab.sh
