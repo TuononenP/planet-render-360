@@ -26,7 +26,10 @@ build() {  # name target [cmake args...]
 	shift 2
 	cmake -S "$ROOT" -B "$BUILD/$name-$target" -DCMAKE_BUILD_TYPE=Release \
 		-DGODOTCPP_TARGET="$target" "$@" >/dev/null
-	cmake --build "$BUILD/$name-$target" --parallel >/dev/null
+	# Capped parallelism (NATIVE_BUILD_JOBS): unbounded --parallel (30
+	# clang jobs) starved watchdogd and kernel-panicked this machine
+	# three times (2026-12-18 x2, 2026-12-19), each time mid-build.
+	cmake --build "$BUILD/$name-$target" --parallel "${NATIVE_BUILD_JOBS:-4}" >/dev/null
 	echo "built $name $target"
 }
 
@@ -48,9 +51,24 @@ for p in "${platforms[@]}"; do
 					echo "android: no NDK found; set ANDROID_NDK_ROOT or install one under ~/Library/Android/sdk/ndk" >&2
 					exit 1
 				fi
-				build android $target \
-					-DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
-					-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 ;;
+				if [ "$target" = template_release ]; then
+					# RelWithDebInfo at Release -O3: godot-cpp only keeps
+					# symbols (no -s link strip) for Debug/RelWithDebInfo,
+					# and AGP needs them unstripped to embed native debug
+					# symbols in the Play .aab (debugSymbolLevel FULL).
+					# The shipped .so in the bundle is stripped by AGP;
+					# the sideload APK carries the unstripped library.
+					build android $target \
+						-DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+						-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+						-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+						"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O3 -g -DNDEBUG" \
+						"-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O3 -g -DNDEBUG"
+				else
+					build android $target \
+						-DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+						-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
+				fi ;;
 			*) echo "unknown platform: $p" >&2; exit 1 ;;
 		esac
 	done

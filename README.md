@@ -144,6 +144,33 @@ IOS_UPLOAD=0 tools/build_ios_release.sh  # ../build/ios/export/*.ipa (needs APPL
 tools/build_android.sh             # ../build/android/PlanetRender360.apk (needs JDK 17 + Android SDK; set ANDROID_KEYSTORE_* to release-sign)
 ```
 
+Google Play builds use `tools/build_play_aab.sh` (signed `.aab` via the
+Gradle preset; `BUILD_NUMBER` must exceed every previously uploaded
+`version/code`, and `ANDROID_KEYSTORE_PATH` points at the upload keystore):
+
+```sh
+BUILD_NUMBER=2 ANDROID_KEYSTORE_PATH=~/.local/share/planet-render-360/planet-render-360_android_upload.keystore tools/build_play_aab.sh
+```
+
+The `.aab` carries R8's `proguard.map` and native debug symbols in
+`BUNDLE-METADATA`, which Play Console picks up automatically — without
+them every version shows the deobfuscation/debug-symbols warnings. That
+setup lives in the gitignored `android/` template scaffold, so reapply it
+after reinstalling the Android build template: in `android/build/build.gradle`'s
+release build type set `minifyEnabled true`, `shrinkResources false`,
+`proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'`
+and `ndk { debugSymbolLevel 'FULL' }`, with keep rules for
+`org.godotengine.**`/`com.godot.**` in `android/build/proguard-rules.pro`.
+Engine-library symbols additionally need custom export templates built with
+`debug_symbols=yes separate_debug_symbols=yes`; the official templates ship
+`libgodot_android.so` stripped. Build parallelism is capped on purpose
+(`NATIVE_BUILD_JOBS`, default 4, in `tools/build_native.sh`, and
+`org.gradle.workers.max=6` in `android/build/gradle.properties`): unbounded
+parallel builds starved `watchdogd` and kernel-panicked the build machine
+three times in December 2026. The Android release native library therefore
+builds as RelWithDebInfo and ships unstripped in the sideload APK (AGP
+strips the copy inside the Play bundle).
+
 An ad-hoc macOS build opens on other Macs after `xattr -dr com.apple.quarantine "Planet Render 360.app"`.
 Exported builds keep their data in `~/Library/Application Support/Planet Render 360/`.
 
