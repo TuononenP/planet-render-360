@@ -3,7 +3,9 @@
 # a version tag (v*). A tag push has no inputs, so both platforms build
 # adhoc, the version comes from the tag name, and the iOS build uploads
 # to TestFlight. A manual dispatch uploads only with testflight=true;
-# otherwise the iOS build stays a run artifact.
+# otherwise the iOS build stays a run artifact. The macos-appstore job
+# separately builds a Mac App Store-signed .pkg and uploads it (the
+# macos job's .dmg is direct distribution, never App Store Connect).
 # Signing material lives in the `release` environment's secrets (see README,
 # "Building releases"); nothing secret is committed to this public repo.
 name: Release builds (macOS & iOS)
@@ -29,6 +31,10 @@ on:
         default: "1.0.3"
       testflight:
         description: Upload the iOS build to TestFlight (off = .ipa artifact only)
+        type: boolean
+        default: true
+      macos_appstore:
+        description: Build and upload the Mac App Store .pkg (macOS)
         type: boolean
         default: true
 
@@ -115,6 +121,53 @@ jobs:
           fi
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/asc_key.p8"
+
+  macos-appstore:
+    if: inputs.platform != 'ios' && inputs.macos_appstore != false
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Map packs and OSM snapshots are Git LFS objects.
+          lfs: true
+      - name: Compute build number and version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
+          VERSION="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-godot
+
+      - name: Build native kernels (macOS)
+        run: tools/build_native.sh macos
+
+      - name: Write App Store Connect key
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc_key.p8"
+
+      - name: Build and upload Mac App Store package
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
+        run: |
+          tools/build_macos_appstore.sh
+          mkdir -p "$RUNNER_TEMP/dist"
+          mv ../build/macos/PlanetRender360.pkg "$RUNNER_TEMP/dist/PlanetRender360-$VERSION-$BUILD_NUMBER.pkg"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PlanetRender360-macos-appstore-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/dist/*.pkg
+          if-no-files-found: error
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc_key.p8"
 
   ios:
     if: inputs.platform != 'macos'

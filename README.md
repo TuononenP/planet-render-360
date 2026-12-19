@@ -118,10 +118,12 @@ Release builds run from GitHub Actions on demand: **Actions → Release builds (
 - `macos_signing`: `adhoc` (no secrets needed) or `notarized` (Developer ID signed, notarized, stapled)
 - `version`: the marketing version, e.g. `1.0.0`; the build number is the workflow run number
 - `testflight`: upload the iOS build to TestFlight, or attach the `.ipa` to the run instead
+- `macos_appstore`: build a Mac App Store-signed macOS `.pkg` and upload it to App Store Connect (the `macos` job's `.dmg` is direct distribution only)
 
 A `v*` tag push has no dispatch inputs, so it builds adhoc with the version
 from the tag name and uploads the iOS build to TestFlight automatically
-(the same tag as the Android Play upload).
+(the same tag as the Android Play upload), and likewise uploads a
+Mac App Store-signed macOS `.pkg` from the `macos-appstore` job.
 
 Android builds run from **Actions → Android → Run workflow**
 ([`.github/workflows/android.yml`](.github/workflows/android.yml)) with
@@ -145,6 +147,7 @@ The first TestFlight upload also needs an App Store Connect app record for
 
 ```sh
 tools/build_macos.sh               # ../build/macos/PlanetRender360.dmg (ad-hoc; set MACOS_SIGN_IDENTITY + ASC_* to notarize)
+tools/build_macos_appstore.sh      # ../build/macos/PlanetRender360.pkg (Mac App Store-signed; needs the Apple Distribution + installer identities, MAS_UPLOAD=0 to skip the upload)
 IOS_UPLOAD=0 tools/build_ios_release.sh  # ../build/ios/export/*.ipa (needs APPLE_TEAM_ID + ASC_*)
 tools/build_android.sh             # ../build/android/PlanetRender360.apk (needs JDK 17 + Android SDK; set ANDROID_KEYSTORE_* to release-sign)
 ```
