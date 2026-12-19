@@ -6,7 +6,9 @@ extends RefCounted
 ## → ~1.5 s threaded load on the capture machine). The first visit pays a
 ## background save after the view opens. Worlds live apart from the data
 ## cache (user://worlds). There is no size limit and nothing evicts them
-## automatically; the person clears them per place or all at once.
+## automatically; the person clears them per place or all at once. A save
+## first deletes superseded same-place variants (an older key can never be
+## loaded again), so dev-loop key churn cannot pile up dead worlds.
 ## enforce_budget() remains only as an explicit utility for tests.
 ##
 ## Key: place (quantized lat/lon) + preset + season + a fingerprint of the
@@ -110,11 +112,30 @@ static func eye_fits(built_eye: Vector2, data: LocationData) -> bool:
 		and eye.length() <= maxf(View360.IN_PLACE_M, built_eye.length())
 
 ## The saved ground state at `path`, or {} when absent or unreadable.
+## New grounds are DEFLATE containers (open_compressed writes a "GCPF"
+## header); raw grounds from older builds still read back unchanged.
 static func _read_ground_state(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
-	var state: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path))
+	var raw := FileAccess.get_file_as_bytes(path)
+	var payload := raw
+	if raw.size() >= 4 and raw[0] == 0x47 and raw[1] == 0x43 and raw[2] == 0x50 and raw[3] == 0x46:
+		var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_DEFLATE)
+		if f == null:
+			return {}
+		payload = f.get_buffer(f.get_length())
+		f.close()
+	var state: Variant = bytes_to_var(payload)
 	return state if state is Dictionary else {}
+
+## Writes one ground payload compressed; false when the file cannot open.
+static func _write_ground(path: String, payload: PackedByteArray) -> bool:
+	var f := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_DEFLATE)
+	if f == null:
+		return false
+	f.store_buffer(payload)
+	f.close()
+	return true
 
 ## Whether a saved ground state records an eye this data can reuse.
 static func _state_fits(state: Dictionary, data: LocationData) -> bool:
@@ -463,11 +484,8 @@ static func save_async(view: Node, threads: Array, data: LocationData, built: Ar
 		if ResourceSaver.save(ps, tmp, ResourceSaver.FLAG_COMPRESS) != OK:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 			return []
-		var f := FileAccess.open(p["ground"], FileAccess.WRITE)
-		if f == null:
+		if not _write_ground(p["ground"], ground_bytes):
 			return []
-		f.store_buffer(ground_bytes)
-		f.close()
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp),
 			ProjectSettings.globalize_path(p["scene"]))
 		print("WORLD CACHE saved %s in %d ms" % [p["scene"].get_file(), Time.get_ticks_msec() - t0])
@@ -498,10 +516,79 @@ static func save_async(view: Node, threads: Array, data: LocationData, built: Ar
 	if _save_threads.get(p["scene"]) == th:
 		_save_threads.erase(p["scene"])
 	MemoryLog.mark("cache save %s done" % name)
+	_gc_superseded(p["scene"])
 	# On the main thread: CacheStore's LRU state is not thread-safe.
 	_invalidate_bytes()
 	if dir_override.is_empty():
 		CacheStore.reconcile_index()
+
+## Place+preset+season combo of a world filename ("1_2_p3_s1" from
+## "world_1_2_p3_s1_ab12cd34.scn" / ".ground" / ".scn.tmp.scn"), "" when
+## the name is not a world file.
+static func _combo_of(file_name: String) -> String:
+	var n := file_name.get_file()
+	if n.ends_with(".tmp.scn"):
+		n = n.trim_suffix(".tmp.scn").trim_suffix(".scn")
+	elif n.ends_with(".scn"):
+		n = n.trim_suffix(".scn")
+	elif n.ends_with(".ground"):
+		n = n.trim_suffix(".ground")
+	else:
+		return ""
+	var parts := n.split("_")
+	if parts.size() != 6 or parts[0] != "world":
+		return ""
+	return "_".join(parts.slice(1, 5))
+
+## Deletes every superseded same-combo file once `scene_path` has landed:
+## older hash variants can never be the exact key load_world asks for, so
+## they are dead weight. Files being saved or prefetched now are spared.
+## Returns the number of files removed.
+static func _gc_superseded(scene_path: String) -> int:
+	var dir := scene_path.get_base_dir()
+	var combo := _combo_of(scene_path)
+	if combo.is_empty() or not DirAccess.dir_exists_absolute(dir):
+		return 0
+	var keep_stem := scene_path.get_basename()
+	var removed := 0
+	for f in DirAccess.get_files_at(dir):
+		if f == scene_path.get_file() or _combo_of(f) != combo:
+			continue
+		var path := dir + "/" + f
+		if f.ends_with(".tmp.scn"):
+			var scene := path.trim_suffix(".tmp.scn")
+			if not _save_in_progress(scene) and not _save_in_progress(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+				removed += 1
+		elif f.ends_with(".scn") or f.ends_with(".ground"):
+			if path.get_basename() == keep_stem:
+				continue  # the just-saved pair (scene skipped above, ground here)
+			var paired := path.trim_suffix(".ground") + ".scn" if f.ends_with(".ground") else path
+			if not _save_in_progress(paired) and not _save_in_progress(path) \
+					and path != _prefetched and paired != _prefetched:
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+				removed += 1
+	if removed > 0:
+		print("WORLD CACHE gc: removed %d superseded file(s) for %s" % [removed, combo])
+		_invalidate_bytes()
+	return removed
+
+## Removes interrupted-save debris no load can use: stale .tmp.scn files
+## and .ground files whose .scn never landed. Unpaired .scn files stay
+## (they still count in totals until the person clears them).
+static func _sweep_orphans(dir: String) -> void:
+	if not DirAccess.dir_exists_absolute(dir):
+		return
+	for f in DirAccess.get_files_at(dir):
+		var path := dir + "/" + f
+		if f.ends_with(".tmp.scn"):
+			var scene := path.trim_suffix(".tmp.scn")
+			if not _save_in_progress(scene) and not _save_in_progress(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		elif f.ends_with(".ground"):
+			var scene := path.trim_suffix(".ground") + ".scn"
+			if not FileAccess.file_exists(scene) and not _save_in_progress(scene):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 ## The world packed for saving, or null (cache off, or pack failed).
 ## Packing walks every node, so build_location runs it on the build
@@ -661,6 +748,7 @@ static func enforce_budget(max_bytes: int = -1, keep_newest: bool = true) -> int
 		total += bytes
 		entries.append({"p": {"scene": scene, "ground": ground}, "bytes": bytes,
 			"t": FileAccess.get_modified_time(ground if FileAccess.file_exists(ground) else scene)})
+	_sweep_orphans(dir)
 	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["t"] < b["t"])
 	if keep_newest and not entries.is_empty():
 		entries.pop_back()

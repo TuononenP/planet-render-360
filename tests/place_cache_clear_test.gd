@@ -234,6 +234,66 @@ func _run() -> void:
 	settings2.queue_free()
 	await process_frame
 
+	# Superseded GC + compressed grounds: a save deletes older same-combo
+	# hash variants, spares other combos and in-flight saves, and grounds
+	# round-trip compressed with the legacy raw form still readable.
+	var gc_dir := root_dir + "/worlds-gc"
+	WorldCache.dir_override = gc_dir
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(gc_dir))
+	var keep_scene := gc_dir + "/world_100_200_p3_s1_aaaaaaaa.scn"
+	var old_scene := gc_dir + "/world_100_200_p3_s1_bbbbbbbb.scn"
+	var other_scene := gc_dir + "/world_300_400_p3_s1_cccccccc.scn"
+	var inflight_scene := gc_dir + "/world_100_200_p3_s1_dddddddd.scn"
+	for s in [keep_scene, old_scene, other_scene, inflight_scene]:
+		_write(s, 128)
+		_write(s.get_basename() + ".ground", 32)
+	_write(keep_scene + ".tmp.scn", 64)
+	var fake_gc := Thread.new()
+	fake_gc.start(func() -> void: OS.delay_msec(500))
+	WorldCache._save_threads[inflight_scene] = fake_gc
+	var gc_removed := WorldCache._gc_superseded(keep_scene)
+	_check(FileAccess.file_exists(keep_scene), "gc should keep the just-saved scene")
+	_check(FileAccess.file_exists(keep_scene.get_basename() + ".ground"),
+		"gc should keep the just-saved ground")
+	_check(not FileAccess.file_exists(old_scene), "gc should delete the superseded scene")
+	_check(not FileAccess.file_exists(old_scene.get_basename() + ".ground"),
+		"gc should delete the superseded ground")
+	_check(FileAccess.file_exists(other_scene), "gc should spare other combos")
+	_check(FileAccess.file_exists(inflight_scene), "gc should spare an in-flight save")
+	_check(not FileAccess.file_exists(keep_scene + ".tmp.scn"), "gc should sweep the stale tmp file")
+	_check(gc_removed == 3, "gc should report 3 removed files, got %d" % gc_removed)
+	fake_gc.wait_to_finish()
+	WorldCache._save_threads.erase(inflight_scene)
+	# A recount sweeps interrupted-save debris: orphan grounds and stale tmps.
+	_write(gc_dir + "/world_500_600_p2_s0_eeeeeeee.ground", 32)
+	_write(gc_dir + "/world_500_600_p2_s0_eeeeeeee.scn.tmp.scn", 32)
+	WorldCache.enforce_budget()
+	_check(not FileAccess.file_exists(gc_dir + "/world_500_600_p2_s0_eeeeeeee.ground"),
+		"recount should sweep the orphan ground")
+	_check(not FileAccess.file_exists(gc_dir + "/world_500_600_p2_s0_eeeeeeee.scn.tmp.scn"),
+		"recount should sweep the stale tmp")
+	_check(FileAccess.file_exists(keep_scene), "recount sweep should keep paired worlds")
+	var zeros := PackedFloat32Array()
+	zeros.resize(4096)
+	var gstate := {"eye": Vector2(3.0, -4.0), "zeros": zeros, "label": "Paris"}
+	var cg := keep_scene.get_basename() + ".ground"
+	_check(WorldCache._write_ground(cg, var_to_bytes(gstate)), "ground write should succeed")
+	var back: Dictionary = WorldCache._read_ground_state(cg)
+	_check(back.get("eye") == Vector2(3.0, -4.0) and str(back.get("label", "")) == "Paris",
+		"compressed ground should round-trip, got %s" % str(back.keys()))
+	_check((back.get("zeros", PackedFloat32Array()) as PackedFloat32Array).size() == 4096,
+		"compressed ground payload should survive intact")
+	_check(FileAccess.get_file_as_bytes(cg).size() < 1024,
+		"compressed ground should shrink, got %d bytes" % FileAccess.get_file_as_bytes(cg).size())
+	var lg := gc_dir + "/legacy.ground"
+	var lf := FileAccess.open(lg, FileAccess.WRITE)
+	lf.store_buffer(var_to_bytes(gstate))
+	lf.close()
+	var back2: Dictionary = WorldCache._read_ground_state(lg)
+	_check(back2.get("eye") == Vector2(3.0, -4.0), "legacy raw ground should still read")
+	_check(WorldCache._read_ground_state(gc_dir + "/missing.ground").is_empty(),
+		"missing ground should read empty")
+
 	CacheStore.reset_lru()
 	CacheStore.dir_override = ""
 	CacheStore.history_override = ""

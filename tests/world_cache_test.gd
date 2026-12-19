@@ -96,6 +96,40 @@ func _run() -> void:
 		failures.append("first visit should save %s" % scene)
 	else:
 		print("WORLD CACHE saved after %d ms in background" % (Time.get_ticks_msec() - t1))
+	# Superseded GC: plant an older-hash pair for the same combo, drop the
+	# real pair, and rebuild; the new save must delete the planted pair.
+	var real_stem := scene.get_basename()
+	var fake_hash := "11111111" if real_stem.ends_with("00000000") else "00000000"
+	var stem_file := scene.get_file().get_basename()
+	var fake_scene := WorldCache.base_dir() + "/" + stem_file.substr(0, stem_file.rfind("_") + 1) + fake_hash + ".scn"
+	var fake_f := FileAccess.open(fake_scene, FileAccess.WRITE)
+	fake_f.store_string("x".repeat(64))
+	fake_f.close()
+	var fake_g := FileAccess.open(fake_scene.get_basename() + ".ground", FileAccess.WRITE)
+	fake_g.store_string("x".repeat(32))
+	fake_g.close()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(scene))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(real_stem + ".ground"))
+	main._show(main._picker)
+	await process_frame
+	t0 = Time.get_ticks_msec()
+	main._start_generation(48.8566, 2.3522)
+	await _wait_view(main, t0)
+	t1 = Time.get_ticks_msec()
+	while not FileAccess.file_exists(scene) and Time.get_ticks_msec() - t1 < 600000:
+		await process_frame
+	if not FileAccess.file_exists(scene):
+		failures.append("rebuild after planting a superseded pair should save %s" % scene)
+	t1 = Time.get_ticks_msec()
+	while FileAccess.file_exists(fake_scene) and Time.get_ticks_msec() - t1 < 120000:
+		await process_frame
+	if FileAccess.file_exists(fake_scene):
+		failures.append("save should GC the superseded pair %s" % fake_scene)
+	elif FileAccess.file_exists(fake_scene.get_basename() + ".ground"):
+		failures.append("save should GC the superseded ground")
+	# The rebuild re-fetched data through the warm data cache, so its own
+	# summary (not the first build's) is the baseline for the cached load.
+	first = _summary(main._view._generated)
 	# Revisit: from the cache.
 	main._show(main._picker)
 	await process_frame
