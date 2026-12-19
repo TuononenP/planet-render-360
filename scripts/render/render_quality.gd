@@ -64,12 +64,16 @@ static func features_for(preset: int, forward_plus: bool) -> Dictionary:
 		"volumetric_fog": forward_plus and ultra,
 		"taa": forward_plus and ultra,
 		"auto_exposure": forward_plus and ultra,
+		# Mobile caps at 2X MSAA / 4X anisotropy on every tier: at tablet
+		# resolutions the bandwidth, not the samples, is what heats the
+		# device (desktop keeps 16X on Ultra).
 		"msaa": [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X,
-			Viewport.MSAA_2X if forward_plus else Viewport.MSAA_4X][p],
+			Viewport.MSAA_2X][p],
 		"screen_aa": Viewport.SCREEN_SPACE_AA_SMAA if p == RenderSettings.Preset.BALANCED
 			else Viewport.SCREEN_SPACE_AA_DISABLED,
-		"anisotropy": [Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X,
-			Viewport.ANISOTROPY_16X][p],
+		"anisotropy": (Viewport.ANISOTROPY_4X if not forward_plus and p >= RenderSettings.Preset.HIGH
+			else [Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X,
+				Viewport.ANISOTROPY_16X][p]),
 		"debanding": high,
 		# Phones keep the 4096 default: an 8192 map is 128 MB.
 		"shadow_atlas": 8192 if ultra and forward_plus else 4096,

@@ -385,6 +385,10 @@ var _pace := 0.0
 ## Past the live detailed edge while the next world builds: the interim
 ## pace applies, and the way-ahead badge says so (StreamBadge).
 var slowed := false
+## The view's governor is thermally degraded (QualityGovernor.is_hot):
+## hold build-ahead work (scout warming, new generation starts) unless
+## the detailed edge is near. In-flight builds and ready swaps finish.
+var thermal_throttle := false
 ## Seconds until the camera reaches the live detailed edge at its pace
 ## (INF standing still), for urgent().
 var _edge_s := INF
@@ -689,7 +693,8 @@ func tick(v: View360, delta: float) -> void:
 		invalidate("memory short")
 	_reveal.tick(pos, delta, v._quality_preset)
 	# Planned fetches overlap non-Postpass downloads; ring waits for live fetch.
-	_scout.pump(v, state == State.FETCHING and _fetched_msec == 0, state == State.FETCHING and urgent())
+	if not thermal_throttle or near_edge:
+		_scout.pump(v, state == State.FETCHING and _fetched_msec == 0, state == State.FETCHING and urgent())
 	_edge_s = detailed_ahead(pos, _vel) / _vel.length() if _vel.length() > 0.5 else INF
 	if state == State.FETCHING and _abort != null:
 		_abort.urgent = urgent()  # a late build: no garnish, a bigger frame share
@@ -757,6 +762,8 @@ func tick(v: View360, delta: float) -> void:
 		return
 	if state == State.FETCHING or state == State.READY:
 		return
+	if thermal_throttle and not near_edge:
+		return  # hot device: no new build-ahead starts away from the edge
 	if state == State.DEGRADED and Time.get_ticks_msec() < retry_at_msec:
 		return
 	if hold_turn or _steer.cooling_down(near_edge):

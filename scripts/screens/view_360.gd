@@ -136,6 +136,11 @@ var start_flying := false
 ## and live weather): the app sets this; tests and captures keep golden hour.
 var open_live := false
 var _precip: GPUParticles3D
+## Stillness tracking for the governor's idle fps cap: eye/look at the
+## last frame and how long neither has moved (no touches either).
+var _last_eye := Vector3.INF
+var _last_look := Vector2.INF
+var _still_accum := 0.0
 var _pinch_base := 0.0
 var _magnify_accum := 1.0
 
@@ -202,6 +207,10 @@ func _ready() -> void:
 	_governor.sun = _sun
 	_governor.environment = _atmos.environment
 	_governor.haze = _haze
+	if not RenderQuality.is_forward_plus():
+		# Mobile renderer: thermal detail layer + early frame budget.
+		_governor.detail_enabled = true
+		_governor.display_hz = DisplayServer.screen_get_refresh_rate()
 	_governor.set_preset(_quality_preset)
 	_governor.pause_down = func() -> bool:
 		return (_streamer != null and _streamer.is_busy()) or WorldCache.saving_any()
@@ -947,6 +956,9 @@ func apply_streamed_world(data: LocationData, built: Array) -> void:
 
 ## Gyro look on mobile: pauses while a finger is on the scene.
 func _process(delta: float) -> void:
+	if _governor != null:
+		_streamer.thermal_throttle = _governor.is_hot()
+		_tick_stillness(delta)
 	_streamer.tick(self, delta)
 	if _stream_badge != null and _stream_badge.follow(_streamer, delta):
 		ViewChrome.layout(self)
@@ -968,6 +980,24 @@ func _process(delta: float) -> void:
 			var turn := CameraRig.gyro_rates(g, Input.get_gravity()) * delta
 			_rig.set_look(_rig.yaw + turn.x, _rig.pitch + turn.y)
 			_on_look_changed()
+
+## Stillness for the governor's idle cap: 5 s without eye/look movement
+## or a touch on the scene drops the fps cap (animated water/vehicles
+## continue at the lower rate); any movement restores it at once.
+func _tick_stillness(delta: float) -> void:
+	if _rig == null or not is_visible_in_tree():
+		_still_accum = 0.0
+		_governor.set_still(false)
+		return
+	var eye_now := _rig.position
+	var look_now := Vector2(_rig.yaw, _rig.pitch)
+	if _last_eye != eye_now or _last_look != look_now or not _touches.is_empty():
+		_still_accum = 0.0
+	else:
+		_still_accum += delta
+	_last_eye = eye_now
+	_last_look = look_now
+	_governor.set_still(_still_accum >= 5.0)
 
 ## Keeps the fine land-cover map under the eye (NearGroundWindow) and the
 ## tree LOD rings on it (TreeLodWindow), and starts new windows whenever

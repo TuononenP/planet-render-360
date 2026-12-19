@@ -1,10 +1,18 @@
 class_name QualityGovernor
 extends Node
 
-## FPS-driven quality steps for the 360 view. Mobile budgets win:
+## FPS-driven quality steps for the 360 view. Desktop budgets win:
 ## below 28 fps step down (Ultra haze sub-steps, then Ultra effect
 ## sub-steps, then render scale, then shadows off), above 55 fps step
 ## back up. Emits the current step for the HUD pill.
+##
+## Mobile (`detail_enabled`, set by the view on the Mobile renderer)
+## runs the same holds around an earlier, frame-time-shaped budget:
+## the view caps the device at 60 fps, so sustained frames below
+## 45 fps mean missed frames — step down (detail sub-steps, then
+## render scale) long before a 120 Hz tablet throttles at 28 fps.
+## The fps cap itself follows heat and stillness (see
+## effective_fps_cap): 60 healthy, 45 degraded, 30 still or floored.
 ##
 ## A step down is held: the step it left is not tried again until a hold
 ## has passed (HOLD_S, doubling with each further step down, up to
@@ -42,18 +50,42 @@ const BUSY_SETTLE_S := 2.0
 ## this layer: other presets do not run the effects it reduces.
 const EFFECTS_MAX := 3
 
+## Mobile detail layer (opt-in, `detail_enabled`): cheaper frame knobs
+## drained before the render scale. 3 = full tier, 2 = shadow atlas
+## 4096 -> 2048, 1 = glow off, 0 = MSAA off and shadow reach halved.
+const DETAIL_MAX := 3
+## Mobile frame budget around the cap: below 45 fps sustained the
+## capped 60 is being missed, above 57 there is headroom to restore.
+const MOBILE_FPS_CAP := 60
+const MOBILE_DOWN_FPS := 45.0
+const MOBILE_UP_FPS := 57.0
+const DEGRADED_FPS_CAP := 45
+const IDLE_FPS_CAP := 30
+
 static func step_label(ceiling: int, current: int,
 		cur_haze: int = 2, max_haze: int = 0,
-		eff_step: int = EFFECTS_MAX) -> String:
+		eff_step: int = EFFECTS_MAX, det_step: int = DETAIL_MAX,
+		mobile: bool = false) -> String:
 	var label := RenderSettings.preset_name(ceiling)
 	if current < ceiling:
-		label += " · %d%% res%s" % [roundi(RenderSettings.render_scale_for(current) * 100.0),
+		label += " · %d%% res%s" % [roundi(RenderSettings.render_scale_for(current, not mobile) * 100.0),
 			"" if RenderSettings.shadows_for(current) else ", no shadows"]
 	elif max_haze > 0 and cur_haze < max_haze:
 		label += " · no rays" if cur_haze == 1 else " · no haze"
 	if ceiling == RenderSettings.Preset.ULTRA and eff_step < EFFECTS_MAX:
 		label += _effects_label(eff_step)
+	if mobile and det_step < DETAIL_MAX:
+		label += _detail_label(det_step)
 	return label
+
+static func _detail_label(det_step: int) -> String:
+	match det_step:
+		2:
+			return " · shadows 2048"
+		1:
+			return " · shadows 2048, no glow"
+		_:
+			return " · shadows 2048, no glow/AA"
 
 static func _effects_label(eff_step: int) -> String:
 	match eff_step:
@@ -86,9 +118,57 @@ var pause_down: Callable
 ## Effect-layer depth (EFFECTS_MAX = healthy). Healthy whenever the layer
 ## is inactive, so it never gates haze/scale on other presets.
 var effects_step := EFFECTS_MAX
+## Mobile detail layer (DETAIL_MAX = healthy). Opt-in: the view enables
+## it on the Mobile renderer; desktop and existing tests keep the
+## legacy thresholds and layers untouched.
+var detail_enabled := false
+var detail_step := DETAIL_MAX
+## Display refresh (Hz) of the device panel, 0 when unknown. Recorded
+## for diagnostics; the mobile budget keys off the fps cap instead.
+var display_hz := 0.0
+## The camera has been still (no look/move input) — the view drives
+## this; while still, the fps cap drops so an idle scene stops
+## heating the device at full rate.
+var still := false
 
 func _effects_active() -> bool:
 	return ceiling_step == RenderSettings.Preset.ULTRA
+
+func _detail_active() -> bool:
+	return detail_enabled and ceiling_step >= RenderSettings.Preset.HIGH
+
+## True while any layer sits below its ceiling: the streamer reads
+## this to hold build-ahead work while the device is hot.
+func is_hot() -> bool:
+	return step < ceiling_step \
+		or (_detail_active() and detail_step < DETAIL_MAX) \
+		or (_effects_active() and effects_step < EFFECTS_MAX)
+
+## The fps cap to enforce right now (0 = leave the engine uncapped,
+## desktop behaviour). Mobile: 60 healthy, 45 degraded, 30 still or
+## fully floored — heat and idle cost visibility, not just fps.
+func effective_fps_cap() -> int:
+	if not detail_enabled:
+		return 0
+	if still:
+		return IDLE_FPS_CAP
+	if step <= 0 and (not _detail_active() or detail_step <= 0):
+		return IDLE_FPS_CAP
+	if is_hot():
+		return DEGRADED_FPS_CAP
+	return MOBILE_FPS_CAP
+
+func set_still(value: bool) -> void:
+	if still == value:
+		return
+	still = value
+	_apply()
+
+func _down_fps() -> float:
+	return MOBILE_DOWN_FPS if detail_enabled and display_hz > 0.0 else DOWN_FPS
+
+func _up_fps() -> float:
+	return MOBILE_UP_FPS if detail_enabled and display_hz > 0.0 else UP_FPS
 
 func set_preset(preset_value: int) -> void:
 	ceiling_step = RenderSettings.clamp_preset(preset_value)
@@ -98,6 +178,7 @@ func set_preset(preset_value: int) -> void:
 	step = ceiling_step
 	haze_step = haze_ceiling
 	effects_step = EFFECTS_MAX
+	detail_step = DETAIL_MAX
 	_hold_until = 0.0
 	_hold_s = HOLD_S
 	_healthy = 0
@@ -115,25 +196,28 @@ func set_haze_ceiling(max_haze: int) -> void:
 ## sub-steps are stepped down below their allowed ceilings.
 func at_ceiling() -> bool:
 	return step >= ceiling_step and haze_step >= haze_ceiling \
-		and (not _effects_active() or effects_step >= EFFECTS_MAX)
+		and (not _effects_active() or effects_step >= EFFECTS_MAX) \
+		and (not _detail_active() or detail_step >= DETAIL_MAX)
 
 ## The step to be on after a window of `window_s` seconds that averaged
 ## `fps`. Pure state-machine: _process feeds it, tests drive it directly.
 ## When `haze_ceiling > 0`, `haze_step` drops (2 -> 1 -> 0) before the
-## Ultra effect layer, which in turn drops (3 -> 0) before `step` touches
-## render scale or shadows; they climb back in that order, render scale
-## first and haze last.
+## Ultra effect layer, which in turn drops (3 -> 0) before the mobile
+## detail layer (when enabled) and finally `step` touches render scale
+## or shadows; they climb back in that order, render scale first and
+## haze last.
 func adapt(fps: float, window_s: float = WINDOW_S) -> int:
 	_clock += window_s
+	var down_fps := _down_fps()
 	if ceiling_step == RenderSettings.Preset.ULTRA:
-		if fps < DOWN_FPS:
+		if fps < down_fps:
 			_slow_windows += 1
 			if _slow_windows >= SLOW_SUGGEST_WINDOWS and not _suggested_high:
 				_suggested_high = true
 				suggest_high.emit()
 		else:
 			_slow_windows = 0
-	if fps < DOWN_FPS:
+	if fps < down_fps:
 		_healthy = 0
 		if haze_step > 0:
 			_hold_until = _clock + _hold_s
@@ -145,16 +229,25 @@ func adapt(fps: float, window_s: float = WINDOW_S) -> int:
 			_hold_s = minf(_hold_s * 2.0, HOLD_MAX_S)
 			effects_step -= 1
 			return step
+		if _detail_active() and detail_step > 0:
+			_hold_until = _clock + _hold_s
+			_hold_s = minf(_hold_s * 2.0, HOLD_MAX_S)
+			detail_step -= 1
+			return step
 		if step > 0:
 			_hold_until = _clock + _hold_s
 			_hold_s = minf(_hold_s * 2.0, HOLD_MAX_S)
 			return step - 1
-	elif fps > UP_FPS:
+	elif fps > _up_fps():
 		_healthy += 1
 		if _healthy >= UP_WINDOWS and _clock >= _hold_until:
 			if step < ceiling_step:
 				_healthy = 0
 				return step + 1
+			if _detail_active() and detail_step < DETAIL_MAX:
+				_healthy = 0
+				detail_step += 1
+				return step
 			if _effects_active() and effects_step < EFFECTS_MAX:
 				_healthy = 0
 				effects_step += 1
@@ -198,6 +291,7 @@ func _process(delta: float) -> void:
 	current_fps = _frames / _elapsed
 	var prev_haze := haze_step
 	var prev_effects := effects_step
+	var prev_detail := detail_step
 	var new_step := adapt(current_fps, _elapsed)
 	if MemoryGuard.level >= MemoryGuard.Level.CRITICAL and not RenderQuality.ultra_desktop(ceiling_step):
 		# Memory short on constrained tiers: the lowest step's smaller render
@@ -206,20 +300,37 @@ func _process(delta: float) -> void:
 		haze_step = 0
 		if _effects_active():
 			effects_step = 0
+		if _detail_active():
+			detail_step = 0
 	_frames = 0
 	_elapsed = 0.0
-	if new_step != step or haze_step != prev_haze or effects_step != prev_effects:
+	if new_step != step or haze_step != prev_haze or effects_step != prev_effects \
+			or detail_step != prev_detail:
 		step = new_step
 		_apply()
-	quality_changed.emit(step_label(ceiling_step, step, haze_step, haze_ceiling, effects_step), current_fps)
+	quality_changed.emit(step_label(ceiling_step, step, haze_step, haze_ceiling,
+		effects_step, detail_step, detail_enabled), current_fps)
+
+## Leaving the view hands the mobile cap back at the healthy 60, so
+## the map/globe screens are not stuck at an idle or floored cap.
+func _exit_tree() -> void:
+	if detail_enabled:
+		Engine.max_fps = MOBILE_FPS_CAP
 
 func _apply() -> void:
 	if viewport != null:
-		viewport.scaling_3d_scale = RenderSettings.render_scale_for(step)
+		viewport.scaling_3d_scale = RenderSettings.render_scale_for(step, not detail_enabled)
 		if _effects_active():
 			viewport.use_taa = effects_step > 0
+		if detail_enabled:
+			# Only the real view enforces the cap (viewport set); pure
+			# state-machine tests drive adapt() without one.
+			Engine.max_fps = effective_fps_cap()
 	if sun != null:
 		sun.shadow_enabled = RenderSettings.shadows_for(step)
+		if _detail_active():
+			var reach := RenderSettings.shadow_distance_for(ceiling_step)
+			sun.directional_shadow_max_distance = reach * 0.5 if detail_step <= 0 else reach
 	if environment != null and _effects_active():
 		environment.ssr_max_steps = 32 if effects_step <= 2 else 64
 		RenderingServer.environment_set_volumetric_fog_volume_size(
@@ -227,5 +338,14 @@ func _apply() -> void:
 			64 if effects_step <= 1 else 128)
 		environment.sdfgi_enabled = effects_step >= 1
 		environment.ssil_enabled = effects_step >= 1
+	if _detail_active():
+		var f := RenderQuality.features_for(ceiling_step, false)
+		if viewport != null:
+			viewport.msaa_3d = Viewport.MSAA_DISABLED if detail_step <= 0 else int(f["msaa"])
+			viewport.anisotropic_filtering_level = int(f["anisotropy"])
+		if environment != null:
+			environment.glow_enabled = detail_step >= 2
+		var atlas := 2048 if detail_step <= 2 else int(f["shadow_atlas"])
+		RenderingServer.directional_shadow_atlas_set_size(atlas, true)
 	if haze != null:
 		haze.set_governor_step(haze_step)

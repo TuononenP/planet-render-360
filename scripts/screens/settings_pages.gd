@@ -265,7 +265,7 @@ static func show_specs(s: SettingsScreen, p: int) -> void:
 	(s._specs["buildings"] as Readout).set_value(UiTheme.grouped(RenderSettings.max_buildings_for(p)))
 	(s._specs["trees"] as Readout).set_value(UiTheme.grouped(RenderSettings.vegetation_count_for(p, false)))
 	(s._specs["shadows"] as Readout).set_value("On" if RenderSettings.shadows_for(p) else "Off")
-	(s._specs["scale"] as Readout).set_value("%.0f %%" % (RenderSettings.render_scale_for(p) * 100.0))
+	(s._specs["scale"] as Readout).set_value("%.0f %%" % (RenderSettings.render_scale_for(p, RenderQuality.is_forward_plus()) * 100.0))
 	(s._specs["revisit"] as Readout).set_value(RenderSettings.REVISIT[p])
 
 ## Fidelity as three dots: filled ink, empty ink-muted rings.

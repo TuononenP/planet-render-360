@@ -294,6 +294,21 @@ func _run() -> void:
 		failures.append("Ultra should have a physical sun penumbra and a larger shadow map than High")
 	if int(RenderQuality.features_for(RenderSettings.Preset.ULTRA, false)["shadow_atlas"]) > 4096:
 		failures.append("Mobile shadow map should stay within 4096")
+	# iPad thermals: Mobile High/Ultra internal budgets stay below the
+	# desktop ceiling (scale, MSAA, anisotropy); desktop values unchanged.
+	if absf(RenderSettings.render_scale_for(RenderSettings.Preset.HIGH, false) - 0.85) > 0.001:
+		failures.append("Mobile High render scale ceiling should be 85%")
+	if absf(RenderSettings.render_scale_for(RenderSettings.Preset.ULTRA, false) - 1.0) > 0.001:
+		failures.append("Mobile Ultra render scale ceiling should be 100%")
+	if absf(RenderSettings.render_scale_for(RenderSettings.Preset.HIGH, true) - 1.0) > 0.001:
+		failures.append("Desktop High render scale should stay 100%")
+	var mobile_high := RenderQuality.features_for(RenderSettings.Preset.HIGH, false)
+	if int(mobile_high["msaa"]) > Viewport.MSAA_2X:
+		failures.append("Mobile High MSAA should stay within 2X")
+	if int(mobile_high["anisotropy"]) > Viewport.ANISOTROPY_4X:
+		failures.append("Mobile High anisotropy should stay within 4X")
+	if int(RenderQuality.features_for(RenderSettings.Preset.ULTRA, false)["msaa"]) > Viewport.MSAA_2X:
+		failures.append("Mobile Ultra MSAA should stay within 2X")
 	# AC-12: the rig keeps AgX and the haze on every tier; Ultra's
 	# volume takes the haze colour.
 	var rig := AtmosphereRig.new(RenderSettings.Preset.ULTRA)

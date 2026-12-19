@@ -134,6 +134,11 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	if OS.has_feature("mobile"):
+		# A 120 Hz tablet panel would otherwise render every frame the
+		# display allows and heat up within minutes; the 360 view's
+		# governor lowers this cap further when hot or still.
+		Engine.max_fps = QualityGovernor.MOBILE_FPS_CAP
+	if OS.has_feature("mobile"):
 		var safe_poll := Timer.new()
 		safe_poll.wait_time = SAFE_POLL_S
 		safe_poll.autostart = true

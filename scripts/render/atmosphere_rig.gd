@@ -359,7 +359,7 @@ func set_quality(preset: int) -> void:
 	_preset = RenderSettings.clamp_preset(preset)
 	sun.directional_shadow_max_distance = RenderSettings.shadow_distance_for(_preset)
 	sun.shadow_blur = RenderSettings.shadow_blur_for(_preset)
-	sky_material.set_shader_parameter("octaves", RenderSettings.cloud_octaves_for(_preset))
+	sky_material.set_shader_parameter("octaves", RenderSettings.cloud_octaves_for(_preset, RenderQuality.is_forward_plus()))
 	sky_material.set_shader_parameter("cloud_quality", _preset)
 	RenderQuality.apply_environment(environment, _preset)
 	if camera_attributes != null:

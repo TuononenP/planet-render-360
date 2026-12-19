@@ -197,8 +197,14 @@ static func procedural_buildings_for(value: int) -> int:
 
 ## Ceiling for QualityGovernor: it may step down from here under low
 ## FPS, and back up to here — never past the user's chosen ceiling.
-static func render_scale_for(value: int) -> float:
-	return [0.65, 0.85, 1.0, 1.25][clamp_preset(value)]
+## Mobile (phones/tablets, `forward_plus == false`) caps High at 85%
+## and Ultra at 100%: a tablet panel at native resolution and 120 Hz
+## is the thermal wall, and the governor steps down from there when
+## the device runs hot. Desktop values are unchanged.
+static func render_scale_for(value: int, forward_plus: bool = true) -> float:
+	var scales := [0.65, 0.85, 1.0, 1.25] if forward_plus \
+		else [0.65, 0.85, 0.85, 1.0]
+	return scales[clamp_preset(value)]
 
 static func shadows_for(value: int) -> bool:
 	return clamp_preset(value) > Preset.FAST
@@ -214,9 +220,11 @@ static func shadow_blur_for(value: int) -> float:
 
 ## FBM octaves for the sky shader's cloud deck (AtmosphereRig): the
 ## per-pixel sky cost. Coverage and colour are identical at every tier;
-## only fine edge detail changes.
-static func cloud_octaves_for(value: int) -> int:
-	return [3, 4, 5, 5][clamp_preset(value)]
+## only fine edge detail changes. Mobile High drops one octave: the
+## dome fills much of a tablet frame when the user looks up.
+static func cloud_octaves_for(value: int, forward_plus: bool = true) -> int:
+	var octaves := [3, 4, 5, 5] if forward_plus else [3, 4, 4, 5]
+	return octaves[clamp_preset(value)]
 
 static func apply_preset(data: LocationData, value: int) -> void:
 	data.quality_preset = clamp_preset(value)

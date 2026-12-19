@@ -11,6 +11,7 @@ func _init() -> void:
 	_test_flap()
 	_test_reaction()
 	_test_effects()
+	_test_detail_layer()
 	_test_preset()
 	if _failures.is_empty():
 		print("QUALITY GOVERNOR OK: hold after a step down, ceiling, GPU-aware first preset")
@@ -181,6 +182,81 @@ func _test_effects() -> void:
 		_failures.append("non-Ultra ceiling should step the render scale 2 -> 1, got %d" % other.step)
 	governor.free()
 	other.free()
+
+## Mobile detail layer (iPad thermals): opt-in via detail_enabled. Early
+## frame-time thresholds (a 120 Hz panel pinned at the 60 fps cap steps
+## down long before 28 fps), then cheaper frame knobs (glow, MSAA, shadow
+## reach) before the render scale, an fps cap that follows heat and
+## stillness, and full restore at the ceiling.
+func _test_detail_layer() -> void:
+	var governor := QualityGovernor.new()
+	governor.detail_enabled = true
+	governor.display_hz = 120.0
+	governor.ceiling_step = 2  # High
+	governor.step = 2
+	var vp := SubViewport.new()
+	var env := Environment.new()
+	env.glow_enabled = true
+	var sun := DirectionalLight3D.new()
+	governor.viewport = vp
+	governor.environment = env
+	governor.sun = sun
+	governor._apply()
+	if governor.effective_fps_cap() != 60:
+		_failures.append("healthy mobile governor should cap at 60 fps, got %d" % governor.effective_fps_cap())
+	if not env.glow_enabled or vp.msaa_3d == Viewport.MSAA_DISABLED:
+		_failures.append("healthy mobile ceiling should keep glow and MSAA")
+	# 50 fps at the 60 cap is inside the dead zone: no step down yet.
+	governor.adapt(50.0)
+	if governor.detail_step != QualityGovernor.DETAIL_MAX or governor.step != 2:
+		_failures.append("50 fps at the mobile cap should not step down (detail %d, step %d)" % [governor.detail_step, governor.step])
+	# 40 fps sustained is a missed-frame budget breach: detail drains
+	# before the render scale moves.
+	governor.adapt(40.0)
+	if governor.detail_step != 2 or governor.step != 2:
+		_failures.append("40 fps should step the detail layer first (detail %d, step %d)" % [governor.detail_step, governor.step])
+	governor.adapt(40.0)
+	governor._apply()
+	if governor.detail_step != 1 or env.glow_enabled:
+		_failures.append("detail step 1 should turn glow off (detail %d, glow %s)" % [governor.detail_step, str(env.glow_enabled)])
+	governor.adapt(40.0)
+	governor._apply()
+	if governor.detail_step != 0 or vp.msaa_3d != Viewport.MSAA_DISABLED:
+		_failures.append("detail step 0 should drop MSAA (detail %d, msaa %d)" % [governor.detail_step, vp.msaa_3d])
+	if governor.is_hot() != true:
+		_failures.append("a drained detail layer should report hot (streamer backpressure)")
+	if governor.effective_fps_cap() != 45:
+		_failures.append("degraded mobile governor should cap at 45 fps, got %d" % governor.effective_fps_cap())
+	# Detail floor reached: the render scale takes the next step.
+	governor.step = governor.adapt(40.0)
+	if governor.step != 1:
+		_failures.append("with detail drained, 40 fps should step render scale 2 -> 1, got %d" % governor.step)
+	# Stillness caps harder than heat alone, and releases on movement.
+	governor.set_still(true)
+	if governor.effective_fps_cap() != 30:
+		_failures.append("still mobile governor should cap at 30 fps, got %d" % governor.effective_fps_cap())
+	governor.set_still(false)
+	governor.free()
+	# A floored governor caps at 30 even when moving.
+	var floored := QualityGovernor.new()
+	floored.detail_enabled = true
+	floored.display_hz = 120.0
+	floored.ceiling_step = 2
+	floored.step = 0
+	floored.detail_step = 0
+	if floored.effective_fps_cap() != 30:
+		_failures.append("floored mobile governor should cap at 30 fps, got %d" % floored.effective_fps_cap())
+	floored.free()
+	# Legacy (detail layer off): thresholds and cap untouched.
+	var legacy := QualityGovernor.new()
+	legacy.ceiling_step = 2
+	legacy.step = 2
+	if legacy.effective_fps_cap() != 0:
+		_failures.append("non-mobile governor must not cap fps, got %d" % legacy.effective_fps_cap())
+	legacy.adapt(40.0)
+	if legacy.step != 2:
+		_failures.append("legacy thresholds keep 40 fps in the dead zone, got step %d" % legacy.step)
+	legacy.free()
 
 func _test_preset() -> void:
 	var apple := "Apple M2 Pro"
