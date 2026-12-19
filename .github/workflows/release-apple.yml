@@ -1,9 +1,10 @@
-# Release builds: manual (Actions → Build → Run workflow) or by pushing
+# macOS and iOS release builds: manual
+# (Actions → Release builds (macOS & iOS) → Run workflow) or by pushing
 # a version tag (v*), which builds both platforms adhoc and keeps the
 # iOS .ipa as an artifact instead of uploading to TestFlight.
 # Signing material lives in the `release` environment's secrets (see README,
 # "Building releases"); nothing secret is committed to this public repo.
-name: Build
+name: Release builds (macOS & iOS)
 
 on:
   push:

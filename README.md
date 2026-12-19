@@ -111,8 +111,8 @@ Initial development targets **macOS** for easier development and testing, follow
 
 ### Building releases
 
-Release builds run from GitHub Actions on demand: **Actions → Build → Run workflow**
-([`.github/workflows/build.yml`](.github/workflows/build.yml)). Inputs:
+Release builds run from GitHub Actions on demand: **Actions → Release builds (macOS & iOS) → Run workflow**
+([`.github/workflows/release-apple.yml`](.github/workflows/release-apple.yml)). Inputs:
 
 - `platform`: `both`, `macos` or `ios`
 - `macos_signing`: `adhoc` (no secrets needed) or `notarized` (Developer ID signed, notarized, stapled)
