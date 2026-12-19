@@ -248,6 +248,10 @@ func _run() -> void:
 		_write(s, 128)
 		_write(s.get_basename() + ".ground", 32)
 	_write(keep_scene + ".tmp.scn", 64)
+	var dropped_scene := gc_dir + "/world_100_200_p3_s1_56565656.scn"
+	_write(dropped_scene, 128)
+	_write(dropped_scene.get_basename() + ".ground", 32)
+	WorldCache._dropped.append(dropped_scene)
 	var fake_gc := Thread.new()
 	fake_gc.start(func() -> void: OS.delay_msec(500))
 	WorldCache._save_threads[inflight_scene] = fake_gc
@@ -260,10 +264,24 @@ func _run() -> void:
 		"gc should delete the superseded ground")
 	_check(FileAccess.file_exists(other_scene), "gc should spare other combos")
 	_check(FileAccess.file_exists(inflight_scene), "gc should spare an in-flight save")
+	_check(FileAccess.file_exists(dropped_scene), "gc should spare a dropped prefetch still loading")
+	_check(FileAccess.file_exists(dropped_scene.get_basename() + ".ground"),
+		"gc should spare the dropped prefetch ground")
 	_check(not FileAccess.file_exists(keep_scene + ".tmp.scn"), "gc should sweep the stale tmp file")
 	_check(gc_removed == 3, "gc should report 3 removed files, got %d" % gc_removed)
 	fake_gc.wait_to_finish()
 	WorldCache._save_threads.erase(inflight_scene)
+	WorldCache._dropped.clear()
+	# Negative longitudes parse as one combo field, not a separator.
+	var neg_keep := gc_dir + "/world_100_-200_p3_s1_12121212.scn"
+	var neg_old := gc_dir + "/world_100_-200_p3_s1_34343434.scn"
+	for s in [neg_keep, neg_old]:
+		_write(s, 128)
+		_write(s.get_basename() + ".ground", 32)
+	_check(WorldCache._gc_superseded(neg_keep) == 2,
+		"gc should delete the superseded negative-lon pair")
+	_check(FileAccess.file_exists(neg_keep), "gc should keep the negative-lon save")
+	_check(not FileAccess.file_exists(neg_old), "gc should delete the old negative-lon scene")
 	# A recount sweeps interrupted-save debris: orphan grounds and stale tmps.
 	_write(gc_dir + "/world_500_600_p2_s0_eeeeeeee.ground", 32)
 	_write(gc_dir + "/world_500_600_p2_s0_eeeeeeee.scn.tmp.scn", 32)
@@ -293,6 +311,20 @@ func _run() -> void:
 	_check(back2.get("eye") == Vector2(3.0, -4.0), "legacy raw ground should still read")
 	_check(WorldCache._read_ground_state(gc_dir + "/missing.ground").is_empty(),
 		"missing ground should read empty")
+	# _touch (same-byte rewrite) must not corrupt a compressed ground.
+	var touch_before := FileAccess.get_file_as_bytes(cg)
+	WorldCache._touch({"ground": cg})
+	_check(FileAccess.get_file_as_bytes(cg) == touch_before,
+		"touch should leave compressed ground bytes identical")
+	_check(WorldCache._read_ground_state(cg).get("eye") == Vector2(3.0, -4.0),
+		"compressed ground should still read after touch")
+	# A truncated GCPF container reads as absent, never as garbage state.
+	var corrupt := gc_dir + "/corrupt.ground"
+	var cf := FileAccess.open(corrupt, FileAccess.WRITE)
+	cf.store_buffer(touch_before.slice(0, 20))
+	cf.close()
+	_check(WorldCache._read_ground_state(corrupt).is_empty(),
+		"truncated compressed ground should read empty")
 
 	CacheStore.reset_lru()
 	CacheStore.dir_override = ""

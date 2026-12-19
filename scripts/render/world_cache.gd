@@ -6,8 +6,8 @@ extends RefCounted
 ## → ~1.5 s threaded load on the capture machine). The first visit pays a
 ## background save after the view opens. Worlds live apart from the data
 ## cache (user://worlds). There is no size limit and nothing evicts them
-## automatically; the person clears them per place or all at once. A save
-## first deletes superseded same-place variants (an older key can never be
+## automatically; the person clears them per place or all at once. On save,
+## superseded same-place variants are deleted (an older key can never be
 ## loaded again), so dev-loop key churn cannot pile up dead worlds.
 ## enforce_budget() remains only as an explicit utility for tests.
 ##
@@ -117,14 +117,20 @@ static func eye_fits(built_eye: Vector2, data: LocationData) -> bool:
 static func _read_ground_state(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
-	var raw := FileAccess.get_file_as_bytes(path)
-	var payload := raw
-	if raw.size() >= 4 and raw[0] == 0x47 and raw[1] == 0x43 and raw[2] == 0x50 and raw[3] == 0x46:
+	var head_f := FileAccess.open(path, FileAccess.READ)
+	if head_f == null:
+		return {}
+	var head := head_f.get_buffer(4)
+	head_f.close()
+	var payload := PackedByteArray()
+	if head.size() >= 4 and head[0] == 0x47 and head[1] == 0x43 and head[2] == 0x50 and head[3] == 0x46:
 		var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_DEFLATE)
 		if f == null:
 			return {}
 		payload = f.get_buffer(f.get_length())
 		f.close()
+	else:
+		payload = FileAccess.get_file_as_bytes(path)
 	var state: Variant = bytes_to_var(payload)
 	return state if state is Dictionary else {}
 
@@ -565,7 +571,8 @@ static func _gc_superseded(scene_path: String) -> int:
 				continue  # the just-saved pair (scene skipped above, ground here)
 			var paired := path.trim_suffix(".ground") + ".scn" if f.ends_with(".ground") else path
 			if not _save_in_progress(paired) and not _save_in_progress(path) \
-					and path != _prefetched and paired != _prefetched:
+					and path != _prefetched and paired != _prefetched \
+					and not path in _dropped and not paired in _dropped:
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 				removed += 1
 	if removed > 0:

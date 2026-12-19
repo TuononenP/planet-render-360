@@ -96,6 +96,11 @@ func _run() -> void:
 		failures.append("first visit should save %s" % scene)
 	else:
 		print("WORLD CACHE saved after %d ms in background" % (Time.get_ticks_msec() - t1))
+	# Let the first save's own GC finish (save thread joined, then GC on
+	# the main thread) so only the rebuild's GC can delete the fake below.
+	while WorldCache.saving_any():
+		await process_frame
+	await create_timer(1.0).timeout
 	# Superseded GC: plant an older-hash pair for the same combo, drop the
 	# real pair, and rebuild; the new save must delete the planted pair.
 	var real_stem := scene.get_basename()
