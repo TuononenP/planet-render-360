@@ -1,0 +1,59 @@
+# Upload an existing iOS .ipa artifact to App Store Connect without
+# rebuilding, using altool (Transporter's ContentDelivery upload
+# engine) and the ASC API key from the `release` environment.
+# Manual only: Actions -> Upload existing iOS artifact -> Run workflow.
+name: Upload existing iOS artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Workflow run that produced the artifact
+        type: string
+        default: "50521311113"
+      artifact_name:
+        description: Artifact holding the .ipa
+        type: string
+        default: "PlanetRender360-ios-1.0.3-3"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upload:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    environment: release
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/ipa
+
+      - name: Write App Store Connect key
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc_key.p8"
+
+      - name: Upload .ipa to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
+        run: |
+          set -euo pipefail
+          IPA="$(find "$RUNNER_TEMP/ipa" -name '*.ipa' | head -1)"
+          test -n "$IPA" || { echo "::error::No .ipa in downloaded artifact"; exit 1; }
+          unzip -p "$IPA" 'Payload/*.app/Info.plist' > "$RUNNER_TEMP/Info.plist"
+          echo "Bundle: $(plutil -extract CFBundleIdentifier raw "$RUNNER_TEMP/Info.plist")"
+          echo "Version: $(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/Info.plist") ($(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/Info.plist"))"
+          xcrun altool --upload-package "$IPA" \
+            --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" \
+            --p8-file-path "$ASC_KEY_PATH" --wait
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc_key.p8"
