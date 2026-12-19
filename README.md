@@ -119,6 +119,10 @@ Release builds run from GitHub Actions on demand: **Actions → Release builds (
 - `version`: the marketing version, e.g. `1.0.0`; the build number is the workflow run number
 - `testflight`: upload the iOS build to TestFlight, or attach the `.ipa` to the run instead
 
+A `v*` tag push has no dispatch inputs, so it builds adhoc with the version
+from the tag name and uploads the iOS build to TestFlight automatically
+(the same tag as the Android Play upload).
+
 Android builds run from **Actions → Android → Run workflow**
 ([`.github/workflows/android.yml`](.github/workflows/android.yml)) with
 `version` and `build_type` (`release` or `debug`) inputs; the `.apk` is
@@ -159,8 +163,10 @@ BUILD_NUMBER=2 ANDROID_KEYSTORE_PATH=~/.local/share/planet-render-360/planet-ren
 The `.aab` carries R8's `proguard.map` and native debug symbols in
 `BUNDLE-METADATA`, which Play Console picks up automatically — without
 them every version shows the deobfuscation/debug-symbols warnings. That
-setup lives in the gitignored `android/` template scaffold, so reapply it
-after reinstalling the Android build template: in `android/build/build.gradle`'s
+setup lives in the gitignored `android/` template scaffold;
+`tools/build_play_aab.sh` installs the template on a fresh checkout (CI
+included) and reapplies it automatically, failing loudly if the template
+layout changes. By hand it is: in `android/build/build.gradle`'s
 release build type set `minifyEnabled true`, `shrinkResources false`,
 `proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'`
 and `ndk { debugSymbolLevel 'FULL' }`, with keep rules for

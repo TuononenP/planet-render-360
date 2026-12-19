@@ -9,6 +9,10 @@
 #                           ~/.local/share/planet-render-360/keystore-password.txt)
 #   ANDROID_KEY_ALIAS       key alias (default: upload)
 #   VERSION, BUILD_NUMBER   override the preset's version/name / version/code
+# On a fresh checkout (no gitignored android/ scaffold yet) the build
+# template is installed from the export templates first, and the Play
+# scaffold settings (R8/symbols, proguard keeps, worker cap; see README)
+# are (re)applied — they live only in that scaffold.
 # Secrets are injected into the export preset for the export only, then
 # the committed (blank) preset is restored. Never commit a keystore or
 # its password; back both up somewhere safe — losing them means asking
@@ -49,6 +53,69 @@ perl -pi -e 's/^\[preset\.1\.options\]$/$&\nkeystore\/release="$ENV{ANDROID_KEYS
 if [ -x tools/godot_bg.sh ]; then GODOT=tools/godot_bg.sh; else GODOT="${GODOT:-godot}"; fi
 
 mkdir -p ../build/android
+
+# A fresh checkout has no android/ scaffold (it is gitignored), and the
+# Gradle export refuses to run without it. Install the template from
+# the official export templates, then (re)apply the Play scaffold
+# settings from README ("Building releases"): R8 minification with
+# native debug symbols and the gradle worker cap live only in that
+# scaffold. The install run exports to a .apk path, which this AAB
+# preset rejects right after installing — so no Gradle build runs
+# against the still-unpatched template.
+SCAFFOLD_TMP="$(mktemp -d)"
+cat > "$SCAFFOLD_TMP/r8.txt" <<'EOF'
+            // R8 + full native symbols so the .aab carries BUNDLE-METADATA
+            // (mapping + native-debug-symbols) that Play Console picks up
+            // automatically; without them Play shows the deobfuscation /
+            // debug-symbols warnings on every version code.
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            ndk {
+                debugSymbolLevel 'FULL'
+            }
+EOF
+cat > "$SCAFFOLD_TMP/proguard-rules.pro" <<'EOF'
+# Baseline keep rules for Godot Gradle builds, mirroring upstream Godot
+# PR #123234. The engine reaches Java/Kotlin classes through JNI and
+# reflection, so its packages must survive R8 unobfuscated; everything
+# else (AndroidX, deps) is still shrunk/obfuscated and lands in the
+# mapping file AGP embeds in the .aab for Play Console deobfuscation.
+-keep class org.godotengine.** { *; }
+-keep class com.godot.** { *; }
+-keep class * extends org.godotengine.plugin.GodotPlugin { *; }
+-keep class * extends android.app.Activity { *; }
+-keep class * extends android.app.Application { *; }
+-keep class * extends android.app.Service { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+-keepattributes Signature
+-keepattributes InnerClasses
+-keepattributes EnclosingMethod
+-dontwarn org.godotengine.**
+-dontwarn com.godot.**
+EOF
+
+if [ ! -f android/build/build.gradle ]; then
+	"$GODOT" --headless --path . --install-android-build-template --export-release "Android" ../build/android/PlanetRender360.apk || true
+	[ -f android/build/build.gradle ] || { echo "Android build template install failed (see Godot output above)" >&2; exit 1; }
+fi
+
+if ! grep -q "minifyEnabled true" android/build/build.gradle; then
+	R8_FILE="$SCAFFOLD_TMP/r8.txt" perl -0777 -pi -e 'BEGIN { open(my $fh, "<", $ENV{R8_FILE}) or die $!; local $/; $main::b = <$fh>; close $fh; } s#^( *release \{\n)( *// Signing and zip-aligning are skipped for prebuilt builds, but\n *// performed for Godot gradle builds\.\n *zipAlignEnabled shouldZipAlign\(\)\n *if \(shouldSign\(\)\) \{\n *signingConfig signingConfigs\.release)#$1$main::b$2#m' android/build/build.gradle
+	grep -q "minifyEnabled true" android/build/build.gradle || { echo "Could not apply the R8 settings to android/build/build.gradle (template layout changed? see README, Building releases)" >&2; exit 1; }
+fi
+if [ ! -f android/build/proguard-rules.pro ]; then
+	cp "$SCAFFOLD_TMP/proguard-rules.pro" android/build/proguard-rules.pro
+elif ! grep -q "keep class org.godotengine" android/build/proguard-rules.pro; then
+	cat "$SCAFFOLD_TMP/proguard-rules.pro" >> android/build/proguard-rules.pro
+fi
+if ! grep -q "^org.gradle.workers.max=" android/build/gradle.properties; then
+	printf '\n# Cap task workers: unbounded parallelism starved watchdogd and\n# kernel-panicked this machine three times (2026-12-18 x2, 2026-12-19).\norg.gradle.workers.max=6\n' >> android/build/gradle.properties
+fi
+rm -rf "$SCAFFOLD_TMP"
+
 rm -f "$OUT"
 "$GODOT" --headless --path . --export-release "Android" "$OUT"
 restore_preset

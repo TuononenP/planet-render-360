@@ -36,7 +36,7 @@ mono_crash.*.json
 # Build output (exports live outside the repo; never commit them)
 build/
 # Godot Android build template scaffold (local AAB exports only;
-# Project > Setup Android Build reinstalls it)
+# tools/build_play_aab.sh installs it on a fresh checkout)
 /android/
 .wrangler/
 /output/

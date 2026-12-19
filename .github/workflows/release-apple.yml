@@ -1,7 +1,9 @@
 # macOS and iOS release builds: manual
 # (Actions → Release builds (macOS & iOS) → Run workflow) or by pushing
-# a version tag (v*), which builds both platforms adhoc and keeps the
-# iOS .ipa as an artifact instead of uploading to TestFlight.
+# a version tag (v*). A tag push has no inputs, so both platforms build
+# adhoc, the version comes from the tag name, and the iOS build uploads
+# to TestFlight. A manual dispatch uploads only with testflight=true;
+# otherwise the iOS build stays a run artifact.
 # Signing material lives in the `release` environment's secrets (see README,
 # "Building releases"); nothing secret is committed to this public repo.
 name: Release builds (macOS & iOS)
@@ -147,7 +149,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
-          IOS_UPLOAD: ${{ inputs.testflight && '1' || '0' }}
+          # A tag push has no inputs.testflight, so upload on tags too.
+          IOS_UPLOAD: ${{ (github.ref_type == 'tag' || inputs.testflight) && '1' || '0' }}
         run: |
           tools/build_ios_release.sh
           if [ "$IOS_UPLOAD" = "0" ]; then
@@ -156,7 +159,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v7
-        if: ${{ !inputs.testflight }}
+        if: ${{ github.ref_type != 'tag' && !inputs.testflight }}
         with:
           name: PlanetRender360-ios-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
           path: ${{ runner.temp }}/dist/*.ipa
