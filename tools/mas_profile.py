@@ -35,19 +35,38 @@ def b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
+def der_to_raw_es256(der):
+    # OpenSSL returns a DER ECDSA-Sig-Value; JOSE ES256 wants raw R||S.
+    assert der[0] == 0x30
+    i = 1
+    seq_len = der[i]
+    i += 1
+    if seq_len & 0x80:
+        i += seq_len & 0x7F
+    parts = []
+    for _ in range(2):
+        assert der[i] == 0x02
+        ln = der[i + 1]
+        i += 2
+        value = der[i:i + ln].lstrip(b"\x00") or b"\x00"
+        i += ln
+        parts.append(value.rjust(32, b"\x00"))
+    return parts[0] + parts[1]
+
+
 def mint_jwt(key_id, issuer, key_path):
     now = int(time.time())
-    header = {"alg": "RS256", "kid": key_id, "typ": "JWT"}
+    header = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
     payload = {"iss": issuer, "iat": now, "exp": now + 1200,
                "aud": "appstoreconnect-v1"}
     signing = ".".join([
         b64url(json.dumps(header, separators=(",", ":")).encode()),
         b64url(json.dumps(payload, separators=(",", ":")).encode()),
     ])
-    sig = subprocess.run(
+    der = subprocess.run(
         ["openssl", "dgst", "-sha256", "-sign", key_path],
         input=signing.encode(), capture_output=True, check=True).stdout
-    return signing + "." + b64url(sig)
+    return signing + "." + b64url(der_to_raw_es256(der))
 
 
 def request(method, path, token, body=None):
