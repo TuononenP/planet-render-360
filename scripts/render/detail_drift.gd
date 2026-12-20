@@ -29,4 +29,8 @@ static func drift_m(preset: int) -> float:
 ## `still_s` seconds, wants its world rebuilt around it: `eye` is the
 ## live world's detail eye.
 static func wanted(pos: Vector2, eye: Vector2, still_s: float, preset: int) -> bool:
+	# Mobile skips stationary detail-centre rebuilds (7.6 GB / 26 s spikes in stream.log);
+	# moving toward the detailed edge still streams normally.
+	if OS.has_feature("mobile"):
+		return false
 	return still_s >= STILL_S and pos.distance_to(eye) > drift_m(preset) * WorldScale.metres_to_units()

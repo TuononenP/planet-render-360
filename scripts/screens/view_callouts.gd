@@ -288,23 +288,31 @@ func _process(delta: float) -> void:
 		if not Rect2(Vector2(-80, -80), size + Vector2(160, 160)).has_point(cam.unproject_position(s["pos"])):
 			continue
 		want[id] = [s, origin.distance_to(s["pos"] as Vector3)]
+	var dirty := false
 	for id in want:
 		var s: Dictionary = want[id][0]
-		if not _cards.has(id):
+		var fresh := not _cards.has(id)
+		if fresh:
 			_cards[id] = _make_card(s, float(want[id][1]))
+			(_cards[id] as PanelContainer).reset_size()
 			ViewChrome.announce(_view, str(s["name"]))
+			dirty = true
 		var pt := cam.unproject_position(s["pos"])
-		_anchors[id] = pt
-		var card := _cards[id] as PanelContainer
-		card.reset_size()
-		card.position = Vector2(clampf(pt.x - card.size.x / 2.0, 8.0, size.x - card.size.x - 8.0),
-			clampf(pt.y - LIFT - card.size.y, 8.0, size.y - card.size.y - 8.0))
+		var prev_pt: Variant = _anchors.get(id)
+		if fresh or prev_pt == null or (prev_pt as Vector2).distance_squared_to(pt) > 0.25:
+			_anchors[id] = pt
+			var card := _cards[id] as PanelContainer
+			card.position = Vector2(clampf(pt.x - card.size.x / 2.0, 8.0, size.x - card.size.x - 8.0),
+				clampf(pt.y - LIFT - card.size.y, 8.0, size.y - card.size.y - 8.0))
+			dirty = true
 	for id in _cards.keys():
 		if not want.has(id):
 			(_cards[id] as Node).queue_free()
 			_cards.erase(id)
 			_anchors.erase(id)
-	queue_redraw()
+			dirty = true
+	if dirty:
+		queue_redraw()
 
 func _make_card(s: Dictionary, distance_m: float) -> PanelContainer:
 	var card := PanelContainer.new()

@@ -997,7 +997,10 @@ func _tick_stillness(delta: float) -> void:
 		_still_accum += delta
 	_last_eye = eye_now
 	_last_look = look_now
-	_governor.set_still(_still_accum >= 5.0)
+	var is_still := _still_accum >= 2.5
+	_governor.set_still(is_still)
+	if _atmos != null:
+		_atmos.pause_drift = is_still
 
 ## Keeps the fine land-cover map under the eye (NearGroundWindow) and the
 ## tree LOD rings on it (TreeLodWindow), and starts new windows whenever

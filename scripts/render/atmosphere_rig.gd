@@ -43,9 +43,13 @@ const DEFAULT_COVER := 30.0
 ## so ridges 5-30 km away stay legible as hazed silhouettes.
 const HAZE_PER_M := 4.5e-5
 ## Seconds between cloud-drift uniform steps. Drift is slow enough
-## that 4 Hz steps are invisible, and the sky radiance map is only
-## re-filtered when a uniform changes (TIME would dirty it per frame).
+## that 4 Hz steps are invisible on desktop, and the sky radiance map is
+## only re-filtered when a uniform changes (TIME would dirty it per frame).
+## Mobile steps much slower so its radiance cubemap isn't constantly rebuilt.
 const DRIFT_STEP_S := 0.25
+const MOBILE_DRIFT_STEP_S := 3.0
+## Minimum solar change (deg) before the 60 km reflection probe re-captures.
+const PROBE_SUN_STEP_DEG := 1.5
 ## Solar elevation (deg) that maps to the full day arc (+1) and to the
 ## deepest night (-1). Full night sky (night_amount 1) sits at -9°.
 const DAY_DEG := 48.0
@@ -166,6 +170,7 @@ func set_haziness(value: float) -> void:
 var _preset: int = RenderSettings.Preset.HIGH
 var _drift := 0.0
 var _drift_accum := 0.0
+var pause_drift := false
 var _flash_on := false
 var _flash_sky_gain := 1.0
 
@@ -219,8 +224,11 @@ func _process(delta: float) -> void:
 	if lightning.active or _flash_on:
 		lightning.step(delta)
 		_push_flash()
+	if pause_drift and not RenderQuality.is_forward_plus():
+		return
 	_drift_accum += delta
-	if _drift_accum < DRIFT_STEP_S:
+	var drift_step := DRIFT_STEP_S if RenderQuality.is_forward_plus() else MOBILE_DRIFT_STEP_S
+	if _drift_accum < drift_step:
 		return
 	# Wind speed scales gently with cover: fair-weather cumulus creep,
 	# frontal decks move a little faster.
@@ -360,7 +368,8 @@ func set_quality(preset: int) -> void:
 	sun.directional_shadow_max_distance = RenderSettings.shadow_distance_for(_preset)
 	sun.shadow_blur = RenderSettings.shadow_blur_for(_preset)
 	sky_material.set_shader_parameter("octaves", RenderSettings.cloud_octaves_for(_preset, RenderQuality.is_forward_plus()))
-	sky_material.set_shader_parameter("cloud_quality", _preset)
+	# Mobile High skips SkyShader's 3-slice parallax cumulus + cirrus + light march.
+	sky_material.set_shader_parameter("cloud_quality", _preset if RenderQuality.is_forward_plus() else mini(_preset, 1))
 	RenderQuality.apply_environment(environment, _preset)
 	if camera_attributes != null:
 		RenderQuality.apply_camera_attributes(camera_attributes, _preset)
@@ -406,14 +415,21 @@ func _build_sun() -> void:
 	sun.light_color = Color(1.0, 0.85, 0.64)  # #FFD9A3
 	sun.light_energy = 3.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	# Splits weighted to the near field (eye 30 m): cascades end at
-	# ~4% / 15% / 42% of the shadow reach (≈100 / 360 / 1000 m on High)
-	# instead of 10/20/50%, so street-level shadows get most texels.
-	sun.directional_shadow_split_1 = 0.04
-	sun.directional_shadow_split_2 = 0.15
-	sun.directional_shadow_split_3 = 0.42
-	sun.directional_shadow_blend_splits = true
+	if RenderQuality.is_forward_plus():
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		# Splits weighted to the near field (eye 30 m): cascades end at
+		# ~4% / 15% / 42% of the shadow reach (≈100 / 360 / 1000 m on High)
+		# instead of 10/20/50%, so street-level shadows get most texels.
+		sun.directional_shadow_split_1 = 0.04
+		sun.directional_shadow_split_2 = 0.15
+		sun.directional_shadow_split_3 = 0.42
+		sun.directional_shadow_blend_splits = true
+	else:
+		# Mobile uses 2 splits (half the shadow draw calls) with a tighter near
+		# cascade so street-level shadows stay crisp without crawling.
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_split_1 = 0.08
+		sun.directional_shadow_blend_splits = false
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.2
 	add_child(sun)
@@ -452,6 +468,13 @@ func _build_environment() -> void:
 ## windows at street scale show.
 var probe: ReflectionProbe
 var _probe_due := 0.0
+var _probe_key: Array = []
+var _probe_elev := 999.0
+var _probe_az := 999.0
+var _sky_key: Array = []
+var _sky_elev := 999.0
+var _sky_az := 999.0
+const SKY_SUN_STEP_DEG := 0.5
 ## Street probes waiting for their re-capture, one per frame after the
 ## debounce (the view probe re-captures with the first).
 var _probe_queue: Array = []
@@ -488,6 +511,23 @@ func _build_probe() -> void:
 
 func _refresh_probe() -> void:
 	if probe != null:
+		_probe_key.clear()
+		_probe_due = PROBE_DEBOUNCE_S
+
+## Refresh the 60 km reflection probe only when lighting/weather/place
+## actually changed enough to matter (not on every 15 s live-clock tick).
+func _maybe_refresh_probe() -> void:
+	if probe == null:
+		return
+	var key := [snappedf(latitude, 0.01), snappedf(longitude, 0.01), season,
+		weather_code, roundi(cloud_cover / 5.0), _preset, snow_ground,
+		snappedf(city_glow, 0.1)]
+	var sun_moved := absf(solar_elevation - _probe_elev) >= PROBE_SUN_STEP_DEG \
+		or absf(wrapf(solar_azimuth - _probe_az, -180.0, 180.0)) >= PROBE_SUN_STEP_DEG
+	if key != _probe_key or sun_moved:
+		_probe_key = key
+		_probe_elev = solar_elevation
+		_probe_az = solar_azimuth
 		_probe_due = PROBE_DEBOUNCE_S
 
 ## Desktop Ultra: box-projected probes around the eye, so glass and wet
@@ -566,7 +606,6 @@ func _ground_y(x: float, z: float, fallback: float) -> float:
 	return float(y) if y is float and not is_nan(y) else fallback
 
 func _apply() -> void:
-	_refresh_probe()
 	var look := weather_look
 	var cover := cloud_cover / 100.0
 	var overcast := smoothstep(0.7, 1.0, cover)
@@ -661,31 +700,44 @@ func _apply() -> void:
 	var ground := Color(0.80, 0.82, 0.86) if snow_ground or look["precip"] == "snow" \
 		else Color(0.42, 0.38, 0.33)
 	var p := sky_material
-	p.set_shader_parameter("zenith_color", zenith)
-	p.set_shader_parameter("horizon_color", horizon)
-	p.set_shader_parameter("glow_color", glow)
-	p.set_shader_parameter("ground_color", ground * day_level)
-	p.set_shader_parameter("cloud_lit", lit)
-	p.set_shader_parameter("cloud_shade", shade)
-	p.set_shader_parameter("glow_amount", low_sun * (1.0 - overcast))
-	p.set_shader_parameter("sun_disc", (0.0 if night else 1.0) * (1.0 - overcast))
-	p.set_shader_parameter("moon", moon_up * (1.0 - overcast))
-	p.set_shader_parameter("moon_illum", float(moon_state.get("illum", 1.0)))
-	if moon_up > 0.0:
-		p.set_shader_parameter("moon_dir", SolarPosition.direction(
-			float(moon_state["elevation"]), float(moon_state["azimuth"])))
-	p.set_shader_parameter("cloud_cover", cover)
-	p.set_shader_parameter("overcast", overcast)
-	p.set_shader_parameter("cloud_stretch", float(s["stretch"]))
-	p.set_shader_parameter("cloud_soft", float(s["soft"]))
-	p.set_shader_parameter("solar_dir", solar_dir)
-	p.set_shader_parameter("twilight", twilight_amount * (1.0 - overcast))
-	p.set_shader_parameter("night_amount", night_amount)
-	p.set_shader_parameter("star_gain", float(s["stars"]))
-	p.set_shader_parameter("milky_gain", float(s["milky"]))
-	var tilt := deg_to_rad(float(s["milky_tilt"]))
-	var yaw := deg_to_rad(float(s["milky_yaw"]))
-	p.set_shader_parameter("milky_normal", Vector3(sin(tilt) * cos(yaw), cos(tilt), sin(tilt) * sin(yaw)))
+	# Skip writing sky uniforms on tiny live-clock ticks that wouldn't visibly
+	# change the sky: every write dirties Sky.PROCESS_MODE_INCREMENTAL.
+	var sd := solar_date()
+	var sky_key := [snappedf(latitude, 0.01), snappedf(longitude, 0.01), season,
+		int(sd.get("month", 7)), int(sd.get("day", 15)),
+		weather_code, roundi(cloud_cover), _preset, snow_ground,
+		snappedf(city_glow, 0.05), _flash_on]
+	var sky_sun_moved := absf(solar_elevation - _sky_elev) >= SKY_SUN_STEP_DEG \
+		or absf(wrapf(solar_azimuth - _sky_az, -180.0, 180.0)) >= SKY_SUN_STEP_DEG
+	if RenderQuality.is_forward_plus() or sky_key != _sky_key or sky_sun_moved:
+		_sky_key = sky_key
+		_sky_elev = solar_elevation
+		_sky_az = solar_azimuth
+		p.set_shader_parameter("zenith_color", zenith)
+		p.set_shader_parameter("horizon_color", horizon)
+		p.set_shader_parameter("glow_color", glow)
+		p.set_shader_parameter("ground_color", ground * day_level)
+		p.set_shader_parameter("cloud_lit", lit)
+		p.set_shader_parameter("cloud_shade", shade)
+		p.set_shader_parameter("glow_amount", low_sun * (1.0 - overcast))
+		p.set_shader_parameter("sun_disc", (0.0 if night else 1.0) * (1.0 - overcast))
+		p.set_shader_parameter("moon", moon_up * (1.0 - overcast))
+		p.set_shader_parameter("moon_illum", float(moon_state.get("illum", 1.0)))
+		if moon_up > 0.0:
+			p.set_shader_parameter("moon_dir", SolarPosition.direction(
+				float(moon_state["elevation"]), float(moon_state["azimuth"])))
+		p.set_shader_parameter("cloud_cover", cover)
+		p.set_shader_parameter("overcast", overcast)
+		p.set_shader_parameter("cloud_stretch", float(s["stretch"]))
+		p.set_shader_parameter("cloud_soft", float(s["soft"]))
+		p.set_shader_parameter("solar_dir", solar_dir)
+		p.set_shader_parameter("twilight", twilight_amount * (1.0 - overcast))
+		p.set_shader_parameter("night_amount", night_amount)
+		p.set_shader_parameter("star_gain", float(s["stars"]))
+		p.set_shader_parameter("milky_gain", float(s["milky"]))
+		var tilt := deg_to_rad(float(s["milky_tilt"]))
+		var yaw := deg_to_rad(float(s["milky_yaw"]))
+		p.set_shader_parameter("milky_normal", Vector3(sin(tilt) * cos(yaw), cos(tilt), sin(tilt) * sin(yaw)))
 	# Far terrain's cloud shadows follow this deck (TerrainGlsl).
 	RenderingServer.global_shader_parameter_set("cloud_shadow_cover", 0.0 if night else cover * (1.0 - overcast))
 	RenderingServer.global_shader_parameter_set("cloud_shadow_stretch", float(s["stretch"]))
@@ -742,6 +794,7 @@ func _apply() -> void:
 	_base_vol_density = environment.volumetric_fog_density
 	_apply_haziness()
 	_update_lightning()
+	_maybe_refresh_probe()
 
 func _apply_haziness() -> void:
 	if environment == null:

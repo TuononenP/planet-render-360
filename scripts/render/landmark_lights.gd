@@ -127,6 +127,9 @@ static func dress(hero: Node3D, type: String) -> int:
 		if type == "eiffel":
 			_sparkle(hero)
 		return 0
+	if not RenderQuality.is_forward_plus():
+		# Mobile keeps emissive landmark glow/halos but skips real SpotLight3Ds.
+		return 0
 	var box := local_aabb(hero)
 	if box.size.y <= 0.0:
 		return 0

@@ -693,7 +693,7 @@ func tick(v: View360, delta: float) -> void:
 		invalidate("memory short")
 	_reveal.tick(pos, delta, v._quality_preset)
 	# Planned fetches overlap non-Postpass downloads; ring waits for live fetch.
-	if not thermal_throttle or near_edge:
+	if (not thermal_throttle and (not OS.has_feature("mobile") or _vel.length() >= 0.5)) or near_edge:
 		_scout.pump(v, state == State.FETCHING and _fetched_msec == 0, state == State.FETCHING and urgent())
 	_edge_s = detailed_ahead(pos, _vel) / _vel.length() if _vel.length() > 0.5 else INF
 	if state == State.FETCHING and _abort != null:
@@ -774,7 +774,8 @@ func tick(v: View360, delta: float) -> void:
 		_start_generation(v, pos, look, true)
 	elif not _warmed and v.start_flying and v._drone.on \
 			and not (WorldCache.saving_any() and MemoryBudget.usage() >= 0.50) \
-			and (_vel.length() >= ViewDrone.CRUISE_MPS or Time.get_ticks_msec() - _opened_msec >= int(WARM_S * 1000.0)):
+			and (_vel.length() >= ViewDrone.CRUISE_MPS \
+				or (not OS.has_feature("mobile") and Time.get_ticks_msec() - _opened_msec >= int(WARM_S * 1000.0))):
 		_start_generation(v, pos, look)
 
 func _park_ready() -> void:

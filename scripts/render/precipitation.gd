@@ -23,6 +23,10 @@ extends GPUParticles3D
 
 ## Particle budget per preset: Fast, Balanced, High, Ultra.
 const AMOUNT := [800, 1300, 2400, 3600]
+const MOBILE_AMOUNT := [600, 900, 1200, 1800]
+
+static func _amount_for(tier: int) -> int:
+	return int((MOBILE_AMOUNT if OS.has_feature("mobile") else AMOUNT)[tier])
 ## Half-extents (m) of the emission box around the eye.
 const RAIN_BOX := Vector3(18.0, 12.0, 18.0)
 ## Snow's box is the tighter: the same budget fills the air near the eye,
@@ -355,7 +359,7 @@ static func build(parent: Node3D, preset: int) -> GPUParticles3D:
 	var p := Precipitation.new()
 	p.name = "Precipitation"
 	p.top_level = true
-	p.amount = int(AMOUNT[RenderSettings.clamp_preset(preset)])
+	p.amount = _amount_for(RenderSettings.clamp_preset(preset))
 	p.lifetime = 2.5
 	p.emitting = false
 	p.visible = false
@@ -395,9 +399,10 @@ func _process(_delta: float) -> void:
 			restart()
 
 ## High and Ultra read what lies behind each flake (one screen copy a
-## frame), so flakes go grey against a bright sky as real ones do.
+## frame), so flakes go grey against a bright sky as real ones do. Mobile
+## skips the screen copy to avoid breaking Metal TBDR tile memory.
 static func _flake_shader(tier: int) -> Shader:
-	return _contrast_shader if tier >= VEIL_MIN_PRESET else _shader
+	return _contrast_shader if tier >= VEIL_MIN_PRESET and not OS.has_feature("mobile") else _shader
 
 static func _veil(i: int) -> MeshInstance3D:
 	var radius := float(VEILS[i][0])
@@ -473,15 +478,17 @@ static func set_blowing_snow(p: GPUParticles3D, strength: float, wind_kmh: float
 		p.set_process(false)
 
 static func _set_veils(p: GPUParticles3D, on: bool) -> void:
-	for mi in _veil_nodes(p):
-		mi.visible = on
+	var veils := _veil_nodes(p)
+	var mobile := OS.has_feature("mobile")
+	for i in veils.size():
+		veils[i].visible = on and (not mobile or i == 0)
 
 ## A preset change re-budgets the particles; the veils are High and up.
 static func set_quality(p: GPUParticles3D, preset: int) -> void:
 	if p == null:
 		return
 	var tier := RenderSettings.clamp_preset(preset)
-	p.amount = int(AMOUNT[tier])
+	p.amount = _amount_for(tier)
 	_set_veils(p, tier >= VEIL_MIN_PRESET)
 	((p.draw_pass_1 as QuadMesh).material as ShaderMaterial).shader = _flake_shader(tier)
 	# A new count empties the particles: dress it again, preroll and all,

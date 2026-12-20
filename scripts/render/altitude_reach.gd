@@ -106,6 +106,10 @@ func _on_window(_label: String, fps: float) -> void:
 
 ## Once a frame from View360._process.
 func tick(v: View360, delta: float) -> void:
+	if not RenderQuality.is_forward_plus():
+		if on:
+			_set_on(v, false)
+		return
 	if v._governor != null and v._governor != _gov:
 		if _gov != null and is_instance_valid(_gov) and _gov.quality_changed.is_connected(_on_window):
 			_gov.quality_changed.disconnect(_on_window)

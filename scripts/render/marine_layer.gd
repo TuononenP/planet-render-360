@@ -124,4 +124,6 @@ func _process(_delta: float) -> void:
 	_mat.set_shader_parameter("far_m", half)
 
 static func supported() -> bool:
-	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	# Mobile TBDR avoids a full-screen hint_depth_texture copy; AtmosphereRig's
+	# height/exponential fog handles coastal haze there instead.
+	return RenderingServer.get_current_rendering_method() != "gl_compatibility" and not OS.has_feature("mobile")
