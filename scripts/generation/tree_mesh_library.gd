@@ -308,8 +308,12 @@ static func leaf_material(kind: String, tint: Color, snow: float, sway: float,
 		return _mats[key]
 	if _shader_leaf == null:
 		_shader_leaf = Shader.new()
-		_shader_leaf.code = LEAF_SHADER.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
+		var leaf_code := LEAF_SHADER.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
 			.replace("// @AUTUMN", WeatherGlsl.AUTUMN_GLSL)
+		if OS.has_feature("mobile"):
+			# Keep ALPHA_ANTIALIASING_EDGE to prevent leaf cutout flicker; skip near noise.
+			leaf_code = leaf_code.replace("if (near_crown > 0.01) {", "if (false) {")
+		_shader_leaf.code = leaf_code
 	var m := ShaderMaterial.new()
 	m.shader = _shader_leaf
 	m.set_shader_parameter("leaf_tex", FoliageTextures.leaf(kind))

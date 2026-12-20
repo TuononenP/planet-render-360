@@ -58,12 +58,12 @@ const TREES_M_CITY: Array[float] = [600.0, 800.0, 1500.0, 1700.0]
 static func detail_m(preset: int) -> float:
 	var p := RenderSettings.clamp_preset(preset)
 	var r := DETAIL_M_ALT[p] if altitude_boost else DETAIL_M[p]
-	return maxf(r, DETAIL_M_CITY[p]) if city_boost else r
+	return maxf(r, DETAIL_M_CITY[p]) if city_boost and RenderQuality.is_forward_plus() else r
 
 static func trees_m(preset: int) -> float:
 	var p := RenderSettings.clamp_preset(preset)
 	var r := TREES_M_ALT[p] if altitude_boost else TREES_M[p]
-	return maxf(r, TREES_M_CITY[p]) if city_boost else r
+	return maxf(r, TREES_M_CITY[p]) if city_boost and RenderQuality.is_forward_plus() else r
 
 static func far_city_m(preset: int) -> float:
 	var p := RenderSettings.clamp_preset(preset)
@@ -185,7 +185,7 @@ static func _shadow(gi: GeometryInstance3D, preset: int, layer: String) -> void:
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	elif layer == "FarTerrain":
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
-			if preset >= RenderSettings.Preset.HIGH \
+			if preset >= RenderSettings.Preset.HIGH and RenderQuality.is_forward_plus() \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func _range(gi: GeometryInstance3D, preset: int, layer: String) -> void:
@@ -203,6 +203,7 @@ static func _range(gi: GeometryInstance3D, preset: int, layer: String) -> void:
 		gi.visibility_range_end_margin = 0.0
 		gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		return
+	var fade_mode := GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if layer == "Landmarks":
 		if bool(gi.get_meta("lod_impostor", false)):
 			var reach := far_city_m(preset)
@@ -216,17 +217,17 @@ static func _range(gi: GeometryInstance3D, preset: int, layer: String) -> void:
 				return
 			var only := bool(gi.get_meta("impostor_only", true))
 			gi.visibility_range_begin = 0.0 if only else LandmarkImpostor.R_IMPOSTOR_M
-			gi.visibility_range_begin_margin = 0.0 if only else LandmarkImpostor.CROSSFADE_M
+			gi.visibility_range_begin_margin = 0.0 if only or fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED else LandmarkImpostor.CROSSFADE_M
 			gi.visibility_range_end = reach
-			gi.visibility_range_end_margin = reach * FADE_FRAC
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			gi.visibility_range_end_margin = 0.0 if fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED else reach * FADE_FRAC
+			gi.visibility_range_fade_mode = fade_mode
 			return
 		if bool(gi.get_meta("lod_near_landmark", false)):
 			gi.visibility_range_begin = 0.0
 			gi.visibility_range_begin_margin = 0.0
 			gi.visibility_range_end = LandmarkImpostor.R_IMPOSTOR_M
-			gi.visibility_range_end_margin = LandmarkImpostor.CROSSFADE_M
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			gi.visibility_range_end_margin = 0.0 if fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED else LandmarkImpostor.CROSSFADE_M
+			gi.visibility_range_fade_mode = fade_mode
 			return
 	var end := 0.0
 	if layer == "Buildings" and bool(gi.get_meta("lod_detail", false)):
@@ -239,8 +240,8 @@ static func _range(gi: GeometryInstance3D, preset: int, layer: String) -> void:
 			end = trees_m(preset)
 	gi.visibility_range_begin = 0.0
 	gi.visibility_range_end = end
-	gi.visibility_range_end_margin = end * FADE_FRAC
-	gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF \
+	gi.visibility_range_end_margin = 0.0 if fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED else end * FADE_FRAC
+	gi.visibility_range_fade_mode = fade_mode \
 		if end > 0.0 else GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 ## Per-frame render counters for perf evidence (T7.1 validation).

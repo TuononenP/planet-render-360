@@ -205,7 +205,7 @@ static func emit(tree_set: Node3D, st: Dictionary, a: Dictionary, preset: int = 
 		# Trunk-base origins for tests/captures (headless MultiMesh
 		# storage is a dummy that keeps no transforms).
 		mmi.set_meta("origins", g[1])
-		if lod == 2:
+		if lod == 2 or (OS.has_feature("mobile") and lod >= 1):
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tree_set.add_child(mmi)
 		if preset >= 0:

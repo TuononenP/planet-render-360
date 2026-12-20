@@ -30,6 +30,14 @@ const STEPS_M := [[0.0, 11.0], [3000.0, 16.0], [5000.0, 22.0]]
 ## Crowns per preset (FAST, BALANCED, HIGH, ULTRA) and their reach.
 const MAX_CROWNS: Array[int] = [0, 15000, 40000, 80000]
 const REACH_M: Array[float] = [0.0, 2500.0, 4500.0, 7500.0]
+const MOBILE_MAX_CROWNS: Array[int] = [0, 8000, 12000, 18000]
+const MOBILE_REACH_M: Array[float] = [0.0, 2000.0, 3000.0, 4000.0]
+
+static func _max_crowns(preset: int) -> int:
+	return (MOBILE_MAX_CROWNS if OS.has_feature("mobile") else MAX_CROWNS)[preset]
+
+static func _reach_m(preset: int) -> float:
+	return (MOBILE_REACH_M if OS.has_feature("mobile") else REACH_M)[preset]
 ## A probe is canopy when its luminance is under this share of the
 ## scene's median cell luminance, and greener than grey by MIN_GREEN.
 const DARK_SHARE := 1.0
@@ -51,7 +59,7 @@ static func build(root: Node3D, data: LocationData, ground: GroundTruth, smap: S
 	var t0 := Time.get_ticks_msec()
 	var preset := clampi(data.quality_preset, 0, MAX_CROWNS.size() - 1)
 	if _native and ClassDB.class_has_method("CanopyKernels", "build_instances") \
-			and not HeritageZones.near(data.latitude, data.longitude, REACH_M[preset]):
+			and not HeritageZones.near(data.latitude, data.longitude, _reach_m(preset)):
 		var n := _build_native(root, data, ground, smap, preset, t0)
 		if n >= 0:
 			return n
@@ -76,14 +84,15 @@ static func build(root: Node3D, data: LocationData, ground: GroundTruth, smap: S
 
 static func _build_native(root: Node3D, data: LocationData, ground: GroundTruth, smap: SettlementMap,
 		preset: int, t0: int) -> int:
-	var budget := MAX_CROWNS[preset]
+	var budget := _max_crowns(preset)
 	if budget == 0 or smap == null or smap.is_empty() or data.far_drapes.is_empty():
 		return 0
 	var bytes := SettlementMap.drape_bytes(data)
-	var cells := _vegetation_cells(data, bytes, smap, REACH_M[preset])
+	var reach := _reach_m(preset)
+	var cells := _vegetation_cells(data, bytes, smap, reach)
 	if cells.is_empty():
 		return 0
-	var dark := maxf(scene_luminance(data, bytes, smap, REACH_M[preset]) * DARK_SHARE,
+	var dark := maxf(scene_luminance(data, bytes, smap, reach) * DARK_SHARE,
 		_quantile(data, bytes, cells, VEG_SHARE, smap))
 	var hits := _probes_native(data, bytes, cells, dark, budget)
 	var xs: PackedFloat64Array = hits["x"]
@@ -138,21 +147,22 @@ static func _instances_from_buffer(buf: PackedFloat32Array, r0: float, sp: Strin
 static func plan(data: LocationData, ground: GroundTruth, smap: SettlementMap) -> Array:
 	var out: Array = []
 	var preset := clampi(data.quality_preset, 0, MAX_CROWNS.size() - 1)
-	var budget := MAX_CROWNS[preset]
+	var budget := _max_crowns(preset)
 	if budget == 0 or smap == null or smap.is_empty() or data.far_drapes.is_empty():
 		return out
 	var bytes := SettlementMap.drape_bytes(data)
-	var cells := _vegetation_cells(data, bytes, smap, REACH_M[preset])
+	var reach := _reach_m(preset)
+	var cells := _vegetation_cells(data, bytes, smap, reach)
 	if cells.is_empty():
 		return out
-	var dark := maxf(scene_luminance(data, bytes, smap, REACH_M[preset]) * DARK_SHARE,
+	var dark := maxf(scene_luminance(data, bytes, smap, reach) * DARK_SHARE,
 		_quantile(data, bytes, cells, VEG_SHARE, smap))
 	var far_ok := data.far_grid_size >= 2 and data.far_heights.size() == data.far_grid_size * data.far_grid_size
 	var surf := FarTerrainBuilder._surface(data) if far_ok else {}
 	var winter := data.season == LocationData.Season.WINTER
 	var biome := TreeSpecies.biome_for_data(data)
 	var mix := TreeSpecies.mix(biome, "park")
-	var zoned := HeritageZones.near(data.latitude, data.longitude, REACH_M[preset])
+	var zoned := HeritageZones.near(data.latitude, data.longitude, _reach_m(preset))
 	var stand := FastNoiseLite.new()
 	stand.frequency = 1.0 / 180.0
 	stand.seed = 7

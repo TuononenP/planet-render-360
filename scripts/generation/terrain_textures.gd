@@ -33,7 +33,7 @@ static func size_for(preset: int) -> int:
 ## worlds then reference them as external resources instead of
 ## embedding ~100 MB of layers in every WorldCache scene.
 const DIR := "user://terrain"
-const VERSION := 1
+const VERSION := 2
 
 ## {"albedo": Texture2DArray, "normal": Texture2DArray} at `size` px.
 static func arrays(size: int = 1024) -> Dictionary:
@@ -103,11 +103,25 @@ static func _build(size: int) -> Dictionary:
 			img.compress(Image.COMPRESS_S3TC)
 		for img in nor:
 			img.compress(Image.COMPRESS_S3TC)
+	elif OS.has_feature("mobile") and size >= 1024:
+		for img in alb:
+			_try_compress_mobile(img)
+		for img in nor:
+			_try_compress_mobile(img)
 	var a := Texture2DArray.new()
 	a.create_from_images(alb)
 	var b := Texture2DArray.new()
 	b.create_from_images(nor)
 	return {"albedo": a, "normal": b}
+
+## Runtime mobile compression may be unavailable on some export templates;
+## try ASTC, then ETC2, and leave the image uncompressed if neither succeeds.
+static func _try_compress_mobile(img: Image) -> void:
+	if img.compress(Image.COMPRESS_ASTC, Image.COMPRESS_SOURCE_GENERIC, Image.ASTC_FORMAT_4x4) == OK:
+		return
+	if img.compress(Image.COMPRESS_ETC2) == OK:
+		return
+	push_warning("TerrainTextures: mobile texture compression unavailable; keeping RGBA8")
 
 ## Per-layer mean albedo (linear), for normalising detail to structure.
 static func means() -> PackedVector3Array:

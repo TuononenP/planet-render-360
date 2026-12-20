@@ -24,7 +24,11 @@ extends RefCounted
 
 ## Radius (m) and grid spacing (m) per preset: Fast, Balanced, High, Ultra.
 const RADIUS_M := [0.0, 90.0, 170.0, 260.0]
+const MOBILE_RADIUS_M := [0.0, 50.0, 80.0, 110.0]
 const SPACING_M := [0.0, 3.2, 2.6, 2.1]
+
+static func _radius_m(p: int) -> float:
+	return float((MOBILE_RADIUS_M if OS.has_feature("mobile") else RADIUS_M)[p])
 ## Desktop only: how much further than the view radius cover is laid, so a
 ## walk finds it.
 const WALK_EXTRA_M := [0.0, 0.0, 200.0, 240.0]
@@ -130,7 +134,7 @@ static func build(root: Node3D, data: LocationData, ground: GroundTruth,
 		mask: VegetationMask, abort: BuildAbort = null) -> int:
 	var p := RenderSettings.clamp_preset(data.quality_preset)
 	var m := WorldScale.metres_to_units()
-	var radius := float(RADIUS_M[p]) * m
+	var radius := _radius_m(p) * m
 	if radius <= 0.0:
 		return 0
 	var chunk := CHUNK_M * m
@@ -373,7 +377,7 @@ static func plan(data: LocationData, ground: GroundTruth, mask: VegetationMask,
 		abort: BuildAbort = null) -> Dictionary:
 	var p := RenderSettings.clamp_preset(data.quality_preset)
 	var m := WorldScale.metres_to_units()
-	var radius := float(RADIUS_M[p]) * m
+	var radius := _radius_m(p) * m
 	if radius <= 0.0:
 		return {}
 	var desktop := _desktop()

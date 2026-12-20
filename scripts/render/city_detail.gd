@@ -37,7 +37,7 @@ static func for_data(data: LocationData) -> bool:
 ## Real buildings fully extruded (RenderSettings.max_buildings_for).
 static func max_buildings(data: LocationData, forward_plus: bool = RenderQuality.is_forward_plus()) -> int:
 	var base := RenderSettings.max_buildings_for(data.quality_preset, forward_plus)
-	if not for_data(data):
+	if not for_data(data) or not forward_plus:
 		return base
 	if RenderSettings.clamp_preset(data.quality_preset) == RenderSettings.Preset.HIGH:
 		return 4000
@@ -45,7 +45,7 @@ static func max_buildings(data: LocationData, forward_plus: bool = RenderQuality
 
 ## Roofline detail ring (BuildingDetail): `base` raised in a detail city.
 static func near_radius(data: LocationData, base: float) -> float:
-	if not for_data(data):
+	if not for_data(data) or not RenderQuality.is_forward_plus():
 		return base
 	if RenderSettings.clamp_preset(data.quality_preset) == RenderSettings.Preset.HIGH:
 		return maxf(base, 450.0)
@@ -54,7 +54,7 @@ static func near_radius(data: LocationData, base: float) -> float:
 ## Terrain mesh posts (terrain AND road drape must agree).
 static func terrain_mesh_posts(data: LocationData) -> int:
 	var base := RenderSettings.terrain_mesh_posts_for(data.quality_preset)
-	return RenderSettings.GROUND_POSTS if for_data(data) else base
+	return RenderSettings.GROUND_POSTS if for_data(data) and RenderQuality.is_forward_plus() else base
 
 ## Ultra-desktop street extras (kerbs, tree pits, furniture, decals):
 ## also on High desktop in a detail city.
