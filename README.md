@@ -119,18 +119,22 @@ Release builds run from GitHub Actions on demand: **Actions → Release builds (
 - `version`: the marketing version, e.g. `1.0.0`; the build number is the workflow run number
 - `testflight`: upload the iOS build to TestFlight, or attach the `.ipa` to the run instead
 - `macos_appstore`: build a Mac App Store-signed macOS `.pkg` and upload it to App Store Connect (the `macos` job's `.dmg` is direct distribution only)
+- `macos_dmg`: build the direct-distribution macOS `.dmg` (off by default; rarely needed, so only a manual run that checks it builds one)
 
 A `v*` tag push has no dispatch inputs, so it builds adhoc with the version
 from the tag name and uploads the iOS build to TestFlight automatically
 (the same tag as the Android Play upload), and likewise uploads a
-Mac App Store-signed macOS `.pkg` from the `macos-appstore` job.
+Mac App Store-signed macOS `.pkg` from the `macos-appstore` job. The
+`.dmg` job is opt-in (`macos_dmg`, off by default), so a tag push
+never builds a `.dmg`.
 
 Android builds run from **Actions → Android → Run workflow**
 ([`.github/workflows/android.yml`](.github/workflows/android.yml)) with
 `version` and `build_type` (`release` or `debug`) inputs; the `.apk` is
 attached to the run as an artifact.
 
-The macOS `.dmg` is attached to the run as an artifact. Secrets live in the `release`
+When requested (`macos_dmg`), the macOS `.dmg` is attached to the run
+as an artifact. Secrets live in the `release`
 environment and are never committed:
 
 | Secret | Used for |
@@ -236,6 +240,7 @@ godot --headless --script tests/bundled_osm_test.gd # bundled snapshots: queries
 godot --headless --script tests/capital_catalog_test.gd # GeoNames capital catalogue
 godot --headless --script tests/capital_snapshot_test.gd # capital snapshot audit (-- --allow-missing while incomplete)
 python3 -I tests/capital_snapshot_tools_test.py # capital snapshot planner and bundler tools
+python3 tests/mas_profile_test.py # Mac App Store profile tool certificate lookup
 godot --headless --script tests/bridge_specs_test.gd # every capital bridge row: schema, sources, confidence
 godot --headless --script tests/building_variety_test.gd # paint families, tints, proportions, neighbour evidence
 godot --headless --script tests/road_markings_test.gd # road markings, crossings, stop lines and aprons

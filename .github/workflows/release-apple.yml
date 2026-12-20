@@ -1,11 +1,13 @@
 # macOS and iOS release builds: manual
 # (Actions → Release builds (macOS & iOS) → Run workflow) or by pushing
-# a version tag (v*). A tag push has no inputs, so both platforms build
-# adhoc, the version comes from the tag name, and the iOS build uploads
-# to TestFlight. A manual dispatch uploads only with testflight=true;
-# otherwise the iOS build stays a run artifact. The macos-appstore job
-# separately builds a Mac App Store-signed .pkg and uploads it (the
-# macos job's .dmg is direct distribution, never App Store Connect).
+# a version tag (v*). A tag push has no inputs, so the version comes
+# from the tag name, the iOS build uploads to TestFlight, and the
+# macos-appstore job uploads its .pkg. A manual dispatch uploads the
+# iOS build only with testflight=true; otherwise it stays a run
+# artifact. The direct-distribution .dmg (macos job) is opt-in
+# (macos_dmg, off by default; never App Store Connect) since it is
+# rarely needed, while the macos-appstore job separately builds and
+# uploads the Mac App Store-signed .pkg.
 # Signing material lives in the `release` environment's secrets (see README,
 # "Building releases"); nothing secret is committed to this public repo.
 name: Release builds (macOS & iOS)
@@ -37,6 +39,10 @@ on:
         description: Build and upload the Mac App Store .pkg (macOS)
         type: boolean
         default: true
+      macos_dmg:
+        description: Build the direct-distribution .dmg (macOS; rarely needed)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,7 +58,9 @@ permissions:
 
 jobs:
   macos:
-    if: inputs.platform != 'ios'
+    # Opt-in: a tag push has no macos_dmg input, so this stays skipped
+    # there too; only a manual run that checks it builds the .dmg.
+    if: inputs.platform != 'ios' && inputs.macos_dmg == true
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 90
     environment: release

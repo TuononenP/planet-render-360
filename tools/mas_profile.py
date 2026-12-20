@@ -100,10 +100,12 @@ def local_identity_name():
                      "create one in Xcode for this team first.")
 
 
-def fingerprint_sha1(pem):
+def fingerprint_sha1(data, inform="PEM"):
+    cmd = ["openssl", "x509", "-fingerprint", "-sha1", "-noout"]
+    if inform != "PEM":
+        cmd[2:2] = ["-inform", inform]
     out = subprocess.run(
-        ["openssl", "x509", "-fingerprint", "-sha1", "-noout"],
-        input=pem, capture_output=True, check=True).stdout.decode()
+        cmd, input=data, capture_output=True, check=True).stdout.decode()
     return out.strip().split("=", 1)[1].replace(":", "").upper()
 
 
@@ -132,33 +134,47 @@ def macos_bundle_id(tok):
 def matching_certificate_id(tok):
     name = local_identity_name()
     want = local_fingerprint(name)
-    q = urllib.parse.urlencode(
-        {"filter[certificateType]": "MAC_APP_STORE", "limit": 200})
-    for cert in request("GET", f"/certificates?{q}", tok).get("data", []):
-        content = cert["attributes"].get("certificateContent")
-        if content and fingerprint_sha1(content.encode()) == want:
-            return cert["id"]
+    # MAC_APP_STORE is a profile type, not a certificate type: the ASC
+    # API rejects it here. An "Apple Distribution" identity from Xcode
+    # may register as either MAC_APP_DISTRIBUTION or DISTRIBUTION, so
+    # check both (as fastlane does for MAC_APP_STORE profiles) and
+    # match by SHA1 fingerprint.
+    for cert_type in ("MAC_APP_DISTRIBUTION", "DISTRIBUTION"):
+        q = urllib.parse.urlencode(
+            {"filter[certificateType]": cert_type, "limit": 200})
+        for cert in request("GET", f"/certificates?{q}", tok).get("data", []):
+            content = cert["attributes"].get("certificateContent")
+            if content and fingerprint_sha1(
+                    base64.b64decode(content), inform="DER") == want:
+                return cert["id"]
     raise SystemExit(
-        f"No MAC_APP_STORE certificate in App Store Connect matches the "
-        f"keychain identity '{name}' (SHA1 {want}); create that "
-        "certificate in Xcode or the developer portal first.")
+        f"No MAC_APP_DISTRIBUTION/DISTRIBUTION certificate in App "
+        f"Store Connect matches the keychain identity '{name}' "
+        f"(SHA1 {want}); create that certificate in Xcode or the "
+        "developer portal first.")
 
 
 def fetch_or_create_profile(out_path):
     tok = token()
     bundle = macos_bundle_id(tok)
     cert_id = matching_certificate_id(tok)
+    # /v1/profiles does not accept filter[bundleId] and omits
+    # relationships unless included; fetch MAC_APP_STORE profiles with
+    # bundleId and certificates included, then match both locally.
     q = urllib.parse.urlencode(
         {"filter[profileType]": "MAC_APP_STORE",
-         "filter[bundleId]": bundle, "limit": 200})
+         "include": "bundleId,certificates", "limit": 200})
     profiles = request("GET", f"/profiles?{q}", tok).get("data", [])
 
     def usable(profile):
         attrs = profile["attributes"]
-        rel = profile.get("relationships", {}).get("certificates", {})
+        rels = profile.get("relationships", {})
+        bundle_rel = rels.get("bundleId", {}).get("data") or {}
+        certs_rel = rels.get("certificates", {}).get("data") or []
         return (attrs.get("profileState") == "ACTIVE"
                 and attrs.get("profileContent")
-                and any(r["id"] == cert_id for r in rel.get("data", [])))
+                and bundle_rel.get("id") == bundle
+                and any(r["id"] == cert_id for r in certs_rel))
 
     profile = next((p for p in profiles if usable(p)), None)
     if profile is None:
@@ -200,8 +216,7 @@ def ensure_version(version):
         return
     created = request("POST", "/appStoreVersions", tok, {"data": {
         "type": "appStoreVersions",
-        "attributes": {"platform": "MAC_OS", "versionString": version,
-                       "appStoreState": "PREPARE_FOR_SUBMISSION"},
+        "attributes": {"platform": "MAC_OS", "versionString": version},
         "relationships": {
             "app": {"data": {"type": "apps", "id": app_id}}}}})
     log(f"Created macOS version {version} ({created['data']['id']})")
