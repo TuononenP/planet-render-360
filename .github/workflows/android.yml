@@ -16,7 +16,7 @@ on:
       version:
         description: Version (version/name)
         type: string
-        default: "1.0.3"
+        default: "1.0.4"
       build_type:
         description: Build type
         type: choice
