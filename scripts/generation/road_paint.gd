@@ -100,11 +100,18 @@ void fragment() {
 		// A strip narrower than a pixel starts to drop out: lines fade before it.
 		paint *= 1.0 - smoothstep(350.0, 650.0, length(VERTEX));
 	}
+	float detail = 1.0 - smoothstep(0.015, 0.1, foot);
+	vec3 sx = dFdx(VERTEX);
+	vec3 sy = dFdy(VERTEX);
+	float dp_x = dFdx(paint);
+	float dp_y = dFdy(paint);
+	if (paint < 0.001) {
+		discard;
+	}
 	// The binder wears off the aggregate's peaks first. Past what a pixel
 	// can show, that becomes its mean.
 	float fine = r_noise(g * 37.0) * 0.55 + r_noise(g * 83.0) * 0.45;
 	float bare = 0.08 + 0.2 * age;
-	float detail = 1.0 - smoothstep(0.015, 0.1, foot);
 	// A worn pit keeps a film of paint: it dims, it never punches through.
 	float pits = mix(0.5, 1.0, smoothstep(bare - 0.12, bare + 0.12, fine));
 	float body = mix(1.0 - bare * 0.5, pits, detail);
@@ -122,9 +129,7 @@ void fragment() {
 	// Thermoplastic stands a little proud of the road: its edges catch the
 	// light up close. The coverage's own gradient is the slope.
 	if (detail > 0.0) {
-		vec3 sx = dFdx(VERTEX);
-		vec3 sy = dFdy(VERTEX);
-		vec3 slope = dFdx(paint) * sx / max(dot(sx, sx), 1e-8) + dFdy(paint) * sy / max(dot(sy, sy), 1e-8);
+		vec3 slope = dp_x * sx / max(dot(sx, sx), 1e-8) + dp_y * sy / max(dot(sy, sy), 1e-8);
 		NORMAL = normalize(NORMAL - slope * 0.02 * detail);
 	}
 }

@@ -149,55 +149,74 @@ void fragment() {
 			rough = mix(rough, max(rough - 0.10, 0.24), band_mask * 0.7);
 		}
 	}
-	float px = max(fwidth(wpos.x), fwidth(wpos.z));
-	vec2 p = wpos.xz;
-	// Paved streets, squares and walks are trampled: feet and wheels
-	// pack broad grey patches and wear thin ones down to wet paving,
-	// settling to an even trodden grey before they could shimmer.
-	float tramp = mix(snow_noise(p / 3.1 + 2.3) * 0.6 + snow_noise(p / 0.9 + 7.7) * 0.28, 0.44, smoothstep(0.3, 1.5, px))
-		+ mix(snow_noise(p / 0.22 + 1.3) * 0.12, 0.06, smoothstep(0.05, 0.3, px));
-	float packed = smoothstep(0.45, 0.56, tramp);
-	// Worn through: a ragged, fairly crisp edge, ringed by grey slush.
-	float edge_w = 0.015 + px * 0.3;
-	float worn = smoothstep(0.75 - edge_w, 0.75 + edge_w, tramp);
-	float slush = smoothstep(0.64, 0.74, tramp) * (1.0 - worn);
-	// Tyre tracks on a carriageway: ribbons carry metres across (x) and
-	// along (y) in UV * 4 and the lane count and rank in COLOR.
-	float grind = 0.0;
-	if (traffic > 0.0 && width_m >= 2.0) {
-		vec2 m = UV * 4.0;
-		int lanes = int(attr.r * 32.0 + 0.5) % 16;
-		if (lanes <= 0) {
-			lanes = width_m >= 5.5 ? 2 : 1;
+	float px = 0.0;
+	vec3 paved_alb = col;
+	float cover = 0.0;
+	float glint = 0.0;
+	float in_track = 0.0;
+	float worn = 0.0;
+	vec3 aa_edge = vec3(0.0);
+	vec3 sn = vec3(0.0, 1.0, 0.0);
+	if (climate_snow_on > 0.005) {
+		px = max(fwidth(wpos.x), fwidth(wpos.z));
+		vec2 p = wpos.xz;
+		// Paved streets, squares and walks are trampled: feet and wheels
+		// pack broad grey patches and wear thin ones down to wet paving,
+		// settling to an even trodden grey before they could shimmer.
+		float tramp = mix(snow_noise(p / 3.1 + 2.3) * 0.6 + snow_noise(p / 0.9 + 7.7) * 0.28, 0.44, smoothstep(0.3, 1.5, px))
+			+ mix(snow_noise(p / 0.22 + 1.3) * 0.12, 0.06, smoothstep(0.05, 0.3, px));
+		float packed = smoothstep(0.45, 0.56, tramp);
+		// Worn through: a ragged, fairly crisp edge, ringed by grey slush.
+		float edge_w = 0.015 + px * 0.3;
+		worn = smoothstep(0.75 - edge_w, 0.75 + edge_w, tramp);
+		float slush = smoothstep(0.64, 0.74, tramp) * (1.0 - worn);
+		// Tyre tracks on a carriageway: ribbons carry metres across (x) and
+		// along (y) in UV * 4 and the lane count and rank in COLOR.
+		float grind = 0.0;
+		if (traffic > 0.0 && width_m >= 2.0) {
+			vec2 m = UV * 4.0;
+			int lanes = int(attr.r * 32.0 + 0.5) % 16;
+			if (lanes <= 0) {
+				lanes = width_m >= 5.5 ? 2 : 1;
+			}
+			float lw = width_m / float(lanes);
+			float xl = mod(m.x, lw) - lw * 0.5;
+			float wander = (snow_noise(vec2(m.x * 0.4, m.y / 16.0)) - 0.5) * 0.7;
+			float tk = (abs(xl + wander) - 0.85) / 0.38;
+			int rank = int(attr.g * 2.0 + 0.5);
+			grind = exp(-tk * tk) * traffic * (rank >= 1 ? 1.0 : 0.6)
+				* (0.6 + 0.4 * smoothstep(0.3, 0.7, snow_noise(p * 1.6) * 0.6 + snow_noise(p * 5.0) * 0.4))
+				* smoothstep(2.5, 5.0, attr.a * 30.0);
 		}
-		float lw = width_m / float(lanes);
-		float xl = mod(m.x, lw) - lw * 0.5;
-		float wander = (snow_noise(vec2(m.x * 0.4, m.y / 16.0)) - 0.5) * 0.7;
-		float tk = (abs(xl + wander) - 0.85) / 0.38;
-		int rank = int(attr.g * 2.0 + 0.5);
-		grind = exp(-tk * tk) * traffic * (rank >= 1 ? 1.0 : 0.6)
-			* (0.6 + 0.4 * smoothstep(0.3, 0.7, snow_noise(p * 1.6) * 0.6 + snow_noise(p * 5.0) * 0.4))
-			* smoothstep(2.5, 5.0, attr.a * 30.0);
+		in_track = smoothstep(0.15, 0.6, grind);
+		worn = max(worn, smoothstep(0.55, 0.85, grind));
+		slush = max(slush * (1.0 - worn), in_track * (1.0 - worn));
+		cover = sc * (1.0 - 0.9 * worn);
+		vec3 rut = snow_edge(grind * sc, wpos, -0.05);
+		aa_edge = snow_edge(cover, wpos, 0.03);
+		vec3 lying = snow_albedo(p, px, 0.12 * packed + 0.4 * slush);
+		// Footprint grain and wind relief, as the ground's snow has: a slab
+		// must not read as a flat grey plate beside it.
+		lying *= 1.0 + (mix(snow_noise(p / 0.12 + 3.3), 0.5, smoothstep(0.01, 0.05, px)) - 0.5) * 0.1;
+		lying *= clamp(dot(texture(snow_alb, p / 5.0).rgb, vec3(0.2126, 0.7152, 0.0722)) / snow_mean, 0.94, 1.05);
+		lying = snow_grit(lying, p, px, 0.25 + 0.3 * packed);
+		// Worn spots are wet paving under a grey film of slush, never ink.
+		vec3 bare = mix(col, mix(col * 0.85, vec3(0.42, 0.41, 0.39), 0.55), sc);
+		// The ground's snow tops out at 0.85 luminance (GroundShader's
+		// value_clamp): the same cap here, so a paved slab set in a snowy
+		// pavement shows no outline.
+		lying *= min(1.0, 0.85 / max(dot(lying, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+		paved_alb = mix(bare, lying, cover);
+		// Ice crystals glint at the sun by day and at the lamps by night,
+		// as on the ground (ClimateModel.snow_facet).
+		vec4 facet = snow_facet(p, px);
+		glint = facet.w * cover * (1.0 - in_track);
+		float near_px = 1.0 - smoothstep(0.03, 0.3, px);
+		vec2 layer = (texture(snow_nor, p / 5.0).rg - vec2(0.5)) * 0.6 * (1.0 - smoothstep(8.0, 30.0, length(VERTEX)));
+		// Fine, faint relief: broad swells lit low read as stains.
+		vec2 dr = snow_drift(p * 4.0) * 0.05 * near_px + (aa_edge.xy + rut.xy) * near_px - layer * vec2(1.0, -1.0);
+		sn = normalize(mix(normalize(vec3(-dr.x, 1.0, -dr.y)), facet.xyz, glint));
 	}
-	float in_track = smoothstep(0.15, 0.6, grind);
-	worn = max(worn, smoothstep(0.55, 0.85, grind));
-	slush = max(slush * (1.0 - worn), in_track * (1.0 - worn));
-	float cover = sc * (1.0 - 0.9 * worn);
-	vec3 rut = snow_edge(grind * sc, wpos, -0.05);
-	vec3 aa_edge = snow_edge(cover, wpos, 0.03);
-	vec3 lying = snow_albedo(p, px, 0.12 * packed + 0.4 * slush);
-	// Footprint grain and wind relief, as the ground's snow has: a slab
-	// must not read as a flat grey plate beside it.
-	lying *= 1.0 + (mix(snow_noise(p / 0.12 + 3.3), 0.5, smoothstep(0.01, 0.05, px)) - 0.5) * 0.1;
-	lying *= clamp(dot(texture(snow_alb, p / 5.0).rgb, vec3(0.2126, 0.7152, 0.0722)) / snow_mean, 0.94, 1.05);
-	lying = snow_grit(lying, p, px, 0.25 + 0.3 * packed);
-	// Worn spots are wet paving under a grey film of slush, never ink.
-	vec3 bare = mix(col, mix(col * 0.85, vec3(0.42, 0.41, 0.39), 0.55), sc);
-	// The ground's snow tops out at 0.85 luminance (GroundShader's
-	// value_clamp): the same cap here, so a paved slab set in a snowy
-	// pavement shows no outline.
-	lying *= min(1.0, 0.85 / max(dot(lying, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
-	vec3 paved_alb = mix(bare, lying, cover);
 	// Drifting cloud shadows across sunlit squares and pavements.
 	paved_alb *= 1.0 - 0.26 * cloud_shadow_at(wpos) * smoothstep(0.05, 0.25, cloud_sun_dir.y);
 	ALBEDO = paved_alb;
@@ -208,22 +227,15 @@ void fragment() {
 	// Setts keep the set's own relief, 40% strong: a flat normal left a
 	// broad, even sheen under a low sun.
 	NORMAL_MAP = mix(texture(nor_tex, UV).rgb, vec3(0.5, 0.5, 1.0), max(cover, st_flat * 0.6));
-	// Ice crystals glint at the sun by day and at the lamps by night,
-	// as on the ground (ClimateModel.snow_facet).
-	vec4 facet = snow_facet(p, px);
-	float glint = facet.w * cover * (1.0 - in_track);
 	ROUGHNESS = mix(mix(mix(rough, 0.3, sc), SNOW_ROUGH, cover), 0.03, glint);
 	SPECULAR = mix(mix(0.5, SNOW_SPEC, cover), 1.0, glint);
 	float dry = (1.0 - cover) * (1.0 - climate_wetness);
 	SPECULAR = mix(SPECULAR, min(SPECULAR, glare.x), dry);
 	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, glare.y), dry);
 	METALLIC = metallic;
-	float near_px = 1.0 - smoothstep(0.03, 0.3, px);
-	vec2 layer = (texture(snow_nor, p / 5.0).rg - vec2(0.5)) * 0.6 * (1.0 - smoothstep(8.0, 30.0, length(VERTEX)));
-	// Fine, faint relief: broad swells lit low read as stains.
-	vec2 dr = snow_drift(p * 4.0) * 0.05 * near_px + (aa_edge.xy + rut.xy) * near_px - layer * vec2(1.0, -1.0);
-	vec3 sn = normalize(mix(normalize(vec3(-dr.x, 1.0, -dr.y)), facet.xyz, glint));
-	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(sn, 0.0)).xyz, cover));
+	if (cover > 0.0) {
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(sn, 0.0)).xyz, cover));
+	}
 	// The worn patch sits below the snow around it.
 	AO = 1.0 - 0.2 * aa_edge.z * (1.0 - cover);
 	RIM = SNOW_RIM * cover;
@@ -524,45 +536,51 @@ void fragment() {
 	// Snow packs on the carriageway. Tyres grind it to slush, and on
 	// busy streets down to wet asphalt, in tracks that wander with the
 	// traffic instead of ruling straight lines.
-	float sc = snow_cover(wpos, 1.0);
-	float wander = (r_noise(vec2(x * 0.4, y / 16.0)) - 0.5) * 0.7;
-	float tk = (abs(xl + wander) - 0.85) / 0.38;
-	float patchy = smoothstep(0.3, 0.7, r_noise(g * 1.6) * 0.6 + r_noise(g * 5.0) * 0.4);
-	float grind = exp(-tk * tk) * (rank >= 1 ? 1.0 : 0.55) * (0.6 + 0.4 * patchy) * (lane_coords ? 1.0 : 0.4);
-	// Ruts are pressed in: their walls catch and lose the light
-	// (derivatives, so before the branch).
-	vec3 rut = snow_edge(grind * sc, wpos, -0.06) * near;
-	vec3 lip = snow_edge(sc, wpos, 0.05) * near;
+	float sc = 0.0;
 	vec3 snm = vec3(0.5, 0.5, 1.0);
-	float in_track = smoothstep(0.15, 0.6, grind);
-	float worn = smoothstep(0.55, 0.85, grind) * (rank >= 1 ? 1.0 : 0.35);
-	if (sc > 0.0) {
-		// Traffic, grit and soot age it: busier streets and the kerbside
-		// are grey, never fresh white.
-		float kerbside = (urban && lane_coords) ? 1.0 - smoothstep(0.3, 1.6, min(x, w - x)) : 0.0;
-		float trodden = clamp((rank >= 1 ? 0.3 : 0.15) + 0.45 * kerbside + 0.2 * grind, 0.0, 1.0);
-		vec3 lying = snow_albedo(g, pixel_m, trodden);
-		// Ploughs and tyres streak the packed snow along the street.
-		if (lane_coords) {
-			float coarse = mix(r_noise(vec2(x * 1.6, y * 0.08)), 0.5, smoothstep(0.3, 1.2, pixel_m));
-			float fine = mix(r_noise(vec2(x * 7.0, y * 0.35)), 0.5, smoothstep(0.04, 0.16, pixel_m));
-			lying *= 1.0 + (coarse - 0.5) * 0.16 + (fine - 0.5) * 0.12;
+	float in_track = 0.0;
+	float worn = 0.0;
+	float glint = 0.0;
+	if (climate_snow_on > 0.005) {
+		sc = snow_cover(wpos, 1.0);
+		float wander = (r_noise(vec2(x * 0.4, y / 16.0)) - 0.5) * 0.7;
+		float tk = (abs(xl + wander) - 0.85) / 0.38;
+		float patchy = smoothstep(0.3, 0.7, r_noise(g * 1.6) * 0.6 + r_noise(g * 5.0) * 0.4);
+		float grind = exp(-tk * tk) * (rank >= 1 ? 1.0 : 0.55) * (0.6 + 0.4 * patchy) * (lane_coords ? 1.0 : 0.4);
+		// Ruts are pressed in: their walls catch and lose the light
+		// (derivatives, so before the branch).
+		vec3 rut = snow_edge(grind * sc, wpos, -0.06) * near;
+		vec3 lip = snow_edge(sc, wpos, 0.05) * near;
+		in_track = smoothstep(0.15, 0.6, grind);
+		worn = smoothstep(0.55, 0.85, grind) * (rank >= 1 ? 1.0 : 0.35);
+		if (sc > 0.0) {
+			// Traffic, grit and soot age it: busier streets and the kerbside
+			// are grey, never fresh white.
+			float kerbside = (urban && lane_coords) ? 1.0 - smoothstep(0.3, 1.6, min(x, w - x)) : 0.0;
+			float trodden = clamp((rank >= 1 ? 0.3 : 0.15) + 0.45 * kerbside + 0.2 * grind, 0.0, 1.0);
+			vec3 lying = snow_albedo(g, pixel_m, trodden);
+			// Ploughs and tyres streak the packed snow along the street.
+			if (lane_coords) {
+				float coarse = mix(r_noise(vec2(x * 1.6, y * 0.08)), 0.5, smoothstep(0.3, 1.2, pixel_m));
+				float fine = mix(r_noise(vec2(x * 7.0, y * 0.35)), 0.5, smoothstep(0.04, 0.16, pixel_m));
+				lying *= 1.0 + (coarse - 0.5) * 0.16 + (fine - 0.5) * 0.12;
+			}
+			lying = snow_grit(lying, g, pixel_m, 0.35 + 0.5 * kerbside + 0.3 * grind);
+			vec3 slush = vec3(0.40, 0.38, 0.35) * (0.85 + 0.3 * r_noise(g / 1.3));
+			vec3 track = mix(slush, col * 0.62, worn);
+			col = mix(col, mix(lying, track, in_track), sc * 0.97);
+			rough = mix(rough, mix(SNOW_ROUGH, mix(0.42, 0.16, worn), in_track), sc);
+			// The ribbons' tangent frame is world x / z (vertex()).
+			vec2 tilt = (rut.xy + lip.xy) * 0.5;
+			snm = vec3(0.5 - tilt.x, 0.5 - tilt.y, 1.0);
 		}
-		lying = snow_grit(lying, g, pixel_m, 0.35 + 0.5 * kerbside + 0.3 * grind);
-		vec3 slush = vec3(0.40, 0.38, 0.35) * (0.85 + 0.3 * r_noise(g / 1.3));
-		vec3 track = mix(slush, col * 0.62, worn);
-		col = mix(col, mix(lying, track, in_track), sc * 0.97);
-		rough = mix(rough, mix(SNOW_ROUGH, mix(0.42, 0.16, worn), in_track), sc);
-		// The ribbons' tangent frame is world x / z (vertex()).
-		vec2 tilt = (rut.xy + lip.xy) * 0.5;
-		snm = vec3(0.5 - tilt.x, 0.5 - tilt.y, 1.0);
-	}
-	// Ice crystals in the lying snow glint at the sun and the lamps.
-	float glint = snow_facet(g, pixel_m).w * sc * (1.0 - in_track);
-	if (glint > 0.0) {
+		// Ice crystals in the lying snow glint at the sun and the lamps.
 		vec4 facet = snow_facet(g, pixel_m);
-		snm = mix(snm, vec3(0.5 + facet.x * 0.5, 0.5 + facet.z * 0.5, 1.0), glint);
-		rough = mix(rough, 0.03, glint);
+		glint = facet.w * sc * (1.0 - in_track);
+		if (glint > 0.0) {
+			snm = mix(snm, vec3(0.5 + facet.x * 0.5, 0.5 + facet.z * 0.5, 1.0), glint);
+			rough = mix(rough, 0.03, glint);
+		}
 	}
 	// Drifting cloud shadows across sunlit carriageways.
 	col *= 1.0 - 0.26 * cloud_shadow_at(wpos) * smoothstep(0.05, 0.25, cloud_sun_dir.y);

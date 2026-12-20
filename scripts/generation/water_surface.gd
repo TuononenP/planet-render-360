@@ -206,7 +206,7 @@ static func fresh_material(preset: int = RenderSettings.Preset.HIGH) -> ShaderMa
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	var params := {
-		"water_quality": preset,
+		"water_quality": mini(preset, 1) if not RenderQuality.is_forward_plus() else preset,
 		"shore_m": SHORE_M,
 		"units_per_metre": WorldScale.metres_to_units(),
 		"wind": WaterShader.WIND,

@@ -407,9 +407,9 @@ void fragment() {
 		* (far_quality >= 1 ? 1.0 - smoothstep(6000.0, 14000.0, dist) : 0.0);
 	if (forest > 0.01) {
 		float crown_m = max(9.0, dist * 0.003);
-		float crowns = canopy_noise(wpos, wnrm, crown_m);
-		float fine_crowns = canopy_noise(wpos + vec3(5.3, 1.7, 3.9), wnrm, crown_m * 0.47);
-		float stands = canopy_noise(wpos + vec3(2.1, 8.4, 6.2), wnrm, 160.0);
+		float crowns = far_quality >= 2 ? canopy_noise(wpos, wnrm, crown_m) : t_noise(wpos.xz / crown_m);
+		float fine_crowns = far_quality >= 2 ? canopy_noise(wpos + vec3(5.3, 1.7, 3.9), wnrm, crown_m * 0.47) : 0.5;
+		float stands = far_quality >= 2 ? canopy_noise(wpos + vec3(2.1, 8.4, 6.2), wnrm, 160.0) : t_noise((wpos.xz + vec2(2.1, 6.2)) / 160.0);
 		c *= mix(1.0, (0.58 + 0.56 * crowns + 0.3 * fine_crowns) * (0.82 + 0.36 * stands), forest * 0.85);
 		c = autumn_far_forest(c, wpos.y, stands, crowns, deciduous_share * forest);
 	}
@@ -463,7 +463,8 @@ static func drape_material(fine: Texture2D, coarse: Texture2D,
 		mat.shader = SharedShader.of(code.replace("cull_back", "cull_disabled"))
 	var preset := data.quality_preset if data != null else RenderSettings.Preset.HIGH
 	TerrainGlsl.bind(mat, preset)
-	mat.set_shader_parameter("far_quality", RenderSettings.clamp_preset(preset))
+	var q := RenderSettings.clamp_preset(preset)
+	mat.set_shader_parameter("far_quality", mini(q, 1) if not RenderQuality.is_forward_plus() else q)
 	if data != null:
 		var aspect := aspect_params(data)
 		mat.set_shader_parameter("sun_side", aspect["sun_side"])

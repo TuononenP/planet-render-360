@@ -62,6 +62,8 @@ uniform vec3 unknown_veg : source_color = vec3(0.35, 0.48, 0.24);
 uniform float veg_lo = 0.03;
 uniform float veg_hi = 0.12;
 uniform int ground_quality = 2;
+// 1 = mobile TBDR lite path (single det_sample fetch, shorter worn-grass loop).
+uniform float mobile_lite = 0.0;
 // 1 = a finer sample of the main layer close to the eye (micro_detail).
 uniform float micro_detail = 0.0;
 // Mowing direction of this place's lawns (radians from +x): stripes run
@@ -218,7 +220,7 @@ void fragment() {
 			// Grass beside anything hard is trodden to bare earth, in
 			// patches: a kerb, a path or a wall looks for it within about a metre.
 			float lawn = W0.y;
-			if (lawn > 0.3 && dist_m < 350.0) {
+			if (lawn > 0.3 && dist_m < (mobile_lite > 0.5 ? 100.0 : 350.0)) {
 				float texel_m = 2.0 * near_rect.z * u2m / near_n;
 				ivec2 cc0 = ivec2(floor(nuv + 0.5));
 				float hard = 0.0;
@@ -368,7 +370,7 @@ void fragment() {
 	// Photographic layers by weight, each normalised by its mean so the
 	// class colour sets the value and the texture only adds structure.
 	float w[8] = float[8](W0.x, W0.y, W0.z, W0.w, W1.x, W1.y, W1.z, W1.w);
-	bool vary = ground_quality >= 1;
+	bool vary = ground_quality >= 1 && mobile_lite < 0.5;
 	vec3 det = vec3(0.0);
 	vec4 nm = vec4(0.0);
 	float wt = 0.0;
@@ -434,14 +436,16 @@ void fragment() {
 	// Eight class-map taps 1–2 texels (2.3–4.7 m) out; fades with
 	// distance like the near detail. Ambient mostly (AO), a little on
 	// the sun term — the shadow map draws the rest.
-	ivec2 cc = ivec2(floor(cuv + 0.5));
 	float occ = 0.0;
-	for (int k = 0; k < 8; k++) {
-		float ang = float(k) * 0.7853982;
-		float rad = (k % 2 == 0) ? 2.0 : 1.4;
-		ivec2 o = ivec2(round(vec2(cos(ang), sin(ang)) * rad));
-		int nid = int(texelFetch(class_map, clamp(cc + o, ivec2(0), cmax), 0).r * 255.0 + 0.5);
-		occ += nid == 1 ? 1.0 : 0.0;
+	if (wf < 0.99 && (mobile_lite < 0.5 || dist_m < 300.0)) {
+		ivec2 cc = ivec2(floor(cuv + 0.5));
+		for (int k = 0; k < 8; k++) {
+			float ang = float(k) * 0.7853982;
+			float rad = (k % 2 == 0) ? 2.0 : 1.4;
+			ivec2 o = ivec2(round(vec2(cos(ang), sin(ang)) * rad));
+			int nid = int(texelFetch(class_map, clamp(cc + o, ivec2(0), cmax), 0).r * 255.0 + 0.5);
+			occ += nid == 1 ? 1.0 : 0.0;
+		}
 	}
 	float contact = 1.0 - 0.45 * (occ / 8.0) * (1.0 - wf);
 	// Bare ground is never brighter than light dry soil or old paving

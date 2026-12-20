@@ -172,7 +172,9 @@ static func build(data: LocationData, photo: Texture2D, photo_rect: Rect2,
 	# Photographic layers (TerrainTextures.LAYERS) and the tier's cost.
 	TerrainGlsl.bind(m, data.quality_preset)
 	DemRelief.bind(m, data)
-	m.set_shader_parameter("ground_quality", RenderSettings.clamp_preset(data.quality_preset))
+	var is_mobile := not RenderQuality.is_forward_plus()
+	m.set_shader_parameter("ground_quality", mini(RenderSettings.clamp_preset(data.quality_preset), 1) if is_mobile else RenderSettings.clamp_preset(data.quality_preset))
+	m.set_shader_parameter("mobile_lite", 1.0 if is_mobile else 0.0)
 	m.set_shader_parameter("micro_detail", 1.0 if micro_detail(data.quality_preset) else 0.0)
 	return m
 
