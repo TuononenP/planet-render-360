@@ -74,14 +74,17 @@ static func features_for(preset: int, forward_plus: bool) -> Dictionary:
 		"anisotropy": (Viewport.ANISOTROPY_4X if not forward_plus and p >= RenderSettings.Preset.HIGH
 			else [Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X,
 				Viewport.ANISOTROPY_16X][p]),
-		"debanding": high,
-		# Phones keep the 4096 default: an 8192 map is 128 MB.
+		"debanding": forward_plus and high,
+		"glow": forward_plus or ultra,
+		# Keep 4096 on Mobile High to avoid shadow crawling/shimmer over 2400 m;
+		# desktop Ultra uses 8192.
 		"shadow_atlas": 8192 if ultra and forward_plus else 4096,
 		"soft_shadows": [RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 			RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 			RenderingServer.SHADOW_QUALITY_SOFT_HIGH if forward_plus else RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][p],
 		"sun_angle": SUN_ANGLE_DEG if ultra else 0.0,
-		"sky_radiance": Sky.RADIANCE_SIZE_256 if ultra else Sky.RADIANCE_SIZE_128,
+		"sky_radiance": (Sky.RADIANCE_SIZE_64 if not forward_plus
+			else (Sky.RADIANCE_SIZE_256 if ultra else Sky.RADIANCE_SIZE_128)),
 	}
 
 ## Environment effects. Unsupported ones are simply ignored by the
@@ -90,6 +93,7 @@ static func features_for(preset: int, forward_plus: bool) -> Dictionary:
 static func apply_environment(env: Environment, preset: int, forward_plus: bool = is_forward_plus()) -> void:
 	var f := features_for(preset, forward_plus)
 	var ultra := RenderSettings.clamp_preset(preset) == RenderSettings.Preset.ULTRA
+	env.glow_enabled = bool(f["glow"])
 	env.ssao_enabled = f["ssao"]
 	# Metre world, eye at 30 m, buildings 100 m+ away: a 10 m radius
 	# grounds bases, eaves and courtyards (2.5 m was a few pixels and

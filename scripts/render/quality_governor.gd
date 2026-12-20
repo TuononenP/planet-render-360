@@ -317,9 +317,13 @@ func _exit_tree() -> void:
 	if detail_enabled:
 		Engine.max_fps = MOBILE_FPS_CAP
 
+func refresh_scale() -> void:
+	if viewport != null and detail_enabled:
+		viewport.scaling_3d_scale = RenderSettings.render_scale_for_viewport(step, false, viewport.size)
+
 func _apply() -> void:
 	if viewport != null:
-		viewport.scaling_3d_scale = RenderSettings.render_scale_for(step, not detail_enabled)
+		viewport.scaling_3d_scale = RenderSettings.render_scale_for_viewport(step, not detail_enabled, viewport.size)
 		if _effects_active():
 			viewport.use_taa = effects_step > 0
 		if detail_enabled:
@@ -344,7 +348,7 @@ func _apply() -> void:
 			viewport.msaa_3d = Viewport.MSAA_DISABLED if detail_step <= 0 else int(f["msaa"])
 			viewport.anisotropic_filtering_level = int(f["anisotropy"])
 		if environment != null:
-			environment.glow_enabled = detail_step >= 2
+			environment.glow_enabled = bool(f["glow"]) and detail_step >= 2
 		var atlas := 2048 if detail_step <= 2 else int(f["shadow_atlas"])
 		RenderingServer.directional_shadow_atlas_set_size(atlas, true)
 	if haze != null:

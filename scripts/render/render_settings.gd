@@ -206,6 +206,17 @@ static func render_scale_for(value: int, forward_plus: bool = true) -> float:
 		else [0.65, 0.85, 0.85, 1.0]
 	return scales[clamp_preset(value)]
 
+## Cap mobile 3D pixel count (~3.8M px) on huge tablet panels without
+## dropping iPad Pro M5 below crisp ~0.80-0.85x (0.65x shimmered on edges).
+const MOBILE_PIXEL_BUDGET := 3800000.0
+static func render_scale_for_viewport(value: int, forward_plus: bool, vp_size: Vector2i) -> float:
+	var base := render_scale_for(value, forward_plus)
+	if forward_plus or vp_size.x <= 0 or vp_size.y <= 0:
+		return base
+	var area := float(vp_size.x) * float(vp_size.y)
+	var cap := sqrt(MOBILE_PIXEL_BUDGET / maxf(area, 1.0))
+	return minf(base, clampf(cap, 0.65, base))
+
 static func shadows_for(value: int) -> bool:
 	return clamp_preset(value) > Preset.FAST
 

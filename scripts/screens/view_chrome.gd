@@ -645,6 +645,8 @@ static func handle_key(v: View360, key: InputEventKey) -> bool:
 
 static func _on_resized(v: View360) -> void:
 	layout(v)
+	if v._governor != null:
+		v._governor.refresh_scale.call_deferred()
 
 ## Places every HUD part for the window (Responsive layouts): phone
 ## bar across the bottom, tablet bar centred up to 560, desktop the

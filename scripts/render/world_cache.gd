@@ -94,6 +94,9 @@ static func key(data: LocationData) -> String:
 		fp.append(str([data.origin_m, data.detail_reach]))
 	if str(data.dem_source.get("ground_model", "")) == "mml":
 		fp.append(GroundModelFetcher.MML_CACHE_VERSION)
+	if not RenderQuality.is_forward_plus() or OS.has_feature("mobile"):
+		# Invalidate pre-optimization mobile worlds without touching desktop caches.
+		fp.append("mobile_opt_v1")
 	return "world_%d_%d_p%d_s%d_%08x" % [CacheStore.quant(data.latitude),
 		CacheStore.quant(data.longitude), data.quality_preset, data.season,
 		hash(str(fp)) & 0xffffffff]

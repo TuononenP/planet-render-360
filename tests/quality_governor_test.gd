@@ -204,8 +204,8 @@ func _test_detail_layer() -> void:
 	governor._apply()
 	if governor.effective_fps_cap() != 60:
 		_failures.append("healthy mobile governor should cap at 60 fps, got %d" % governor.effective_fps_cap())
-	if not env.glow_enabled or vp.msaa_3d == Viewport.MSAA_DISABLED:
-		_failures.append("healthy mobile ceiling should keep glow and MSAA")
+	if env.glow_enabled or vp.msaa_3d == Viewport.MSAA_DISABLED:
+		_failures.append("healthy mobile High should drop glow (12 Metal passes/frame) and keep MSAA")
 	# 50 fps at the 60 cap is inside the dead zone: no step down yet.
 	governor.adapt(50.0)
 	if governor.detail_step != QualityGovernor.DETAIL_MAX or governor.step != 2:
