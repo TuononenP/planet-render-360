@@ -11,8 +11,7 @@
 # restores the serial loop). A test that writes a fixed user:// path
 # shared with another test, or that flakes under parallel load,
 # belongs in SERIAL below (extend it at run time with
-# TEST_SERIAL_EXTRA="name1 name2"); the current audit found no shared
-# paths, so SERIAL starts empty.
+# TEST_SERIAL_EXTRA="name1 name2").
 #
 # GODOT picks the binary (default: `godot` on PATH; locally that is the
 # no-activation wrapper, see tools/godot_bg.sh). Each test gets
@@ -48,7 +47,9 @@ WINDOWED="screenshot_test world_cache_test panorama_render_test"
 NETWORK="dem_test fidelity_scorecard_test preset_snapshot_test"
 SKIP=" $WINDOWED $NETWORK "
 # Run one at a time, before the pool: shared fixed paths or load flakes.
-SERIAL=" ${TEST_SERIAL_EXTRA:-} "
+# flow_test builds a full Paris world with worker threads and can hit
+# TEST_TIMEOUT when competing with 11 other Godot processes.
+SERIAL=" flow_test ${TEST_SERIAL_EXTRA:-} "
 
 case "$JOBS" in
 	''|*[!0-9]*)
