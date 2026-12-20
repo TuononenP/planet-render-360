@@ -781,6 +781,19 @@ static func layout(v: View360) -> void:
 	if v._sheet_tab.visible and not inspector:
 		hint_bottom = tab_y - 8.0
 	hint_bottom = _place_drone(v, inspector, bar_taken, pad, w, h, attr_h, hint_bottom, tab_y)
+	# Keep the mini-map clear of the left touch joystick when both are shown.
+	if v._minimap != null and v._minimap.visible and v._drone.sticks.visible:
+		var stick_rect := Rect2(v._drone.sticks.left.position, v._drone.sticks.left.size)
+		if Rect2(v._minimap.position, v._minimap.size).intersects(stick_rect.grow(ViewTools.MAP_GAP)):
+			v._minimap.position.y = stick_rect.position.y - ViewTools.MAP_GAP - v._minimap.size.y
+			var moved := Rect2(v._minimap.position, v._minimap.size)
+			var near_top: Array[Control] = [v._top, v._exit_btn, v._stream_badge, v._fps]
+			if v._recorder != null:
+				near_top.append(v._recorder.badge)
+			for c: Control in near_top:
+				if c.visible and moved.intersects(c.get_rect()):
+					v._minimap.visible = false
+					break
 	ViewHint.sync_text(v, (v._zoom_stack.position.x - 8.0 if v._zoom_stack.visible else w) - pad)
 	v._hint.position = Vector2(roundf((w - v._hint.size.x) / 2.0), hint_bottom - v._hint.size.y)
 	ViewHint.clear(v, inspector, pad)
