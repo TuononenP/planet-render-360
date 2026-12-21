@@ -888,6 +888,12 @@ func _pose(t: Dictionary) -> void:
 	_pose_vehicle_lights(t, placed, sections)
 
 func _attach_vehicle_lights(holder: Node, t: Dictionary) -> void:
+	if not RenderQuality.is_forward_plus():
+		# Mobile skips per-tram dynamic Spot/OmniLight3Ds (the Mobile
+		# renderer has an 8-light per-object budget without clustered culling).
+		t["headlight"] = null
+		t["taillight"] = null
+		return
 	if _lights_holder == null or not is_instance_valid(_lights_holder):
 		_lights_holder = Node3D.new()
 		_lights_holder.name = "VehicleLights"

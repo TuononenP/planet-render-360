@@ -69,6 +69,7 @@ const PREF_DEFAULTS := {
 	"video_quality": 1,  # VideoRecorder.QUALITY_LONG: 720p, 1080p, Native
 	"video_dir": "",  # desktop: the folder videos save to; "" asks every time
 	"fps_counter": false,
+	"battery_saver": false,
 	"haze": null,  # null = Auto (on for desktop Ultra, off otherwise)
 }
 
@@ -131,10 +132,11 @@ static func grid_size_for(_value: int) -> int:
 	return GROUND_POSTS
 
 ## Terrain mesh vertices per side (a LOD knob over the same GroundTruth):
-## 25 / 18.9 / 12.6 / 9.4 m spacing; v1 64 posts over 2400 m (38 m)
-## flattened every street-scale slope.
-static func terrain_mesh_posts_for(value: int) -> int:
-	return [96, 128, 192, 256][clamp_preset(value)]
+## 25 / 18.9 / 12.6 / 9.4 m spacing on desktop; mobile trims upper tiers
+## (128 / 160) since GroundTruth heights and normal maps carry fine slopes.
+static func terrain_mesh_posts_for(value: int, forward_plus: bool = RenderQuality.is_forward_plus()) -> int:
+	var posts := [96, 128, 192, 256] if forward_plus else [96, 112, 128, 160]
+	return posts[clamp_preset(value)]
 
 ## z8 far-tile height grid: preset-independent too (the far rings and
 ## far landmark bases sample it); FarTerrainBuilder.RING_SEGS is the
@@ -206,9 +208,10 @@ static func render_scale_for(value: int, forward_plus: bool = true) -> float:
 		else [0.65, 0.85, 0.85, 1.0]
 	return scales[clamp_preset(value)]
 
-## Cap mobile 3D pixel count (~3.8M px) on huge tablet panels without
-## dropping iPad Pro M5 below crisp ~0.80-0.85x (0.65x shimmered on edges).
-const MOBILE_PIXEL_BUDGET := 3800000.0
+## Cap mobile 3D pixel count (~2.8M px) on huge phone/tablet panels;
+## paired with FSR 1.0 spatial upscaling (RenderQuality.apply_viewport)
+## edges stay crisp while saving ~26% fill-rate and heat.
+const MOBILE_PIXEL_BUDGET := 2800000.0
 static func render_scale_for_viewport(value: int, forward_plus: bool, vp_size: Vector2i) -> float:
 	var base := render_scale_for(value, forward_plus)
 	if forward_plus or vp_size.x <= 0 or vp_size.y <= 0:
@@ -221,10 +224,12 @@ static func shadows_for(value: int) -> bool:
 	return clamp_preset(value) > Preset.FAST
 
 ## Shadow reach (metres) and softness per preset; only Ultra pays for
-## far, sharp shadows. T7.0: the v1 600 / 1000 units were 2400 / 4000 m
-## on the 4 m-unit world; the same reach in metres.
-static func shadow_distance_for(value: int) -> float:
-	return [2400.0, 2400.0, 2400.0, 4000.0][clamp_preset(value)]
+## far, sharp shadows. Mobile uses tighter reach (600–1400 m) paired with
+## its 1024/2048 atlas so street shadows stay crisp at 1/4 the bandwidth.
+static func shadow_distance_for(value: int, forward_plus: bool = RenderQuality.is_forward_plus()) -> float:
+	var reach := [2400.0, 2400.0, 2400.0, 4000.0] if forward_plus \
+		else [600.0, 600.0, 1000.0, 1400.0]
+	return reach[clamp_preset(value)]
 
 static func shadow_blur_for(value: int) -> float:
 	return [1.8, 1.8, 1.8, 1.0][clamp_preset(value)]

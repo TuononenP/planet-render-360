@@ -12,6 +12,7 @@ extends RefCounted
 
 const META := "street_light"
 const MAX_LIGHTS := 320
+const MAX_LIGHTS_MOBILE := 24
 ## Light energy at full night (Godot units, not physical).
 const ENERGY := 3.0
 const LANTERN_RANGE_M := 14.0
@@ -19,6 +20,8 @@ const SPOT_RANGE_M := 20.0
 const SPOT_ANGLE_DEG := 62.0
 const FADE_BEGIN_M := 170.0
 const FADE_LENGTH_M := 60.0
+const FADE_BEGIN_M_MOBILE := 55.0
+const FADE_LENGTH_M_MOBILE := 20.0
 ## Dynamic shadow budget for the closest active street lamps on desktop Ultra.
 const HERO_SHADOW_MAX := 12
 const HERO_SHADOW_RADIUS_M := 55.0
@@ -118,7 +121,11 @@ static func add(root: Node3D, placed: Dictionary, region: String, m2u: float, ce
 		holder = Node3D.new()
 		holder.name = "StreetLights"
 	var before := holder.get_child_count()
-	for i in mini(all.size(), MAX_LIGHTS - before):
+	var fp := RenderQuality.is_forward_plus()
+	var cap := MAX_LIGHTS if fp else MAX_LIGHTS_MOBILE
+	var fade_begin := FADE_BEGIN_M if fp else FADE_BEGIN_M_MOBILE
+	var fade_len := FADE_LENGTH_M if fp else FADE_LENGTH_M_MOBILE
+	for i in mini(all.size(), maxi(cap - before, 0)):
 		var t: Transform3D = all[i][1]
 		var style: String = all[i][2]
 		var light: Light3D
@@ -144,8 +151,8 @@ static func add(root: Node3D, placed: Dictionary, region: String, m2u: float, ce
 		light.shadow_bias = 0.08
 		light.shadow_normal_bias = 1.2
 		light.distance_fade_enabled = true
-		light.distance_fade_begin = FADE_BEGIN_M * m2u
-		light.distance_fade_length = FADE_LENGTH_M * m2u
+		light.distance_fade_begin = fade_begin * m2u
+		light.distance_fade_length = fade_len * m2u
 		light.visible = false
 		light.set_meta(META, ENERGY)
 		holder.add_child(light)

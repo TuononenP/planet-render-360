@@ -76,12 +76,15 @@ static func features_for(preset: int, forward_plus: bool) -> Dictionary:
 				Viewport.ANISOTROPY_16X][p]),
 		"debanding": forward_plus and high,
 		"glow": forward_plus or ultra,
-		# Keep 4096 on Mobile High to avoid shadow crawling/shimmer over 2400 m;
-		# desktop Ultra uses 8192.
-		"shadow_atlas": 8192 if ultra and forward_plus else 4096,
-		"soft_shadows": [RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
-			RenderingServer.SHADOW_QUALITY_SOFT_LOW,
-			RenderingServer.SHADOW_QUALITY_SOFT_HIGH if forward_plus else RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][p],
+		# Mobile uses 1024 on Balanced and 2048 on High/Ultra (paired with
+		# tighter 600–1400 m shadow reach for higher texel density at 1/4
+		# the memory bandwidth); desktop uses 4096 / 8192.
+		"shadow_atlas": (8192 if ultra else 4096) if forward_plus
+			else (2048 if high else 1024),
+		"soft_shadows": ([RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+			RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][p]
+			if forward_plus else [RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_HARD,
+				RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW][p]),
 		"sun_angle": SUN_ANGLE_DEG if ultra else 0.0,
 		"sky_radiance": (Sky.RADIANCE_SIZE_64 if not forward_plus
 			else (Sky.RADIANCE_SIZE_256 if ultra else Sky.RADIANCE_SIZE_128)),
@@ -152,7 +155,7 @@ static func apply_light(sun: DirectionalLight3D, preset: int, forward_plus: bool
 	sun.light_volumetric_fog_energy = 1.0
 	sun.shadow_opacity = 1.0
 
-## Anti-aliasing, anisotropy and debanding of the 3D view.
+## Anti-aliasing, anisotropy, spatial upscaling and debanding of the 3D view.
 static func apply_viewport(vp: Viewport, preset: int, forward_plus: bool = is_forward_plus()) -> void:
 	var f := features_for(preset, forward_plus)
 	vp.msaa_3d = f["msaa"]
@@ -160,6 +163,13 @@ static func apply_viewport(vp: Viewport, preset: int, forward_plus: bool = is_fo
 	vp.use_taa = f["taa"]
 	vp.anisotropic_filtering_level = f["anisotropy"]
 	vp.use_debanding = f["debanding"]
+	if not forward_plus:
+		# FSR 1.0 spatial upscaling keeps edges crisp at 0.70–0.85x mobile
+		# render scale with negligible bandwidth cost vs bilinear shimmer.
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.fsr_sharpness = 0.4
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 
 ## Clamped eye adaptation on desktop Ultra (CameraAttributesPractical).
 static func apply_camera_attributes(ca: CameraAttributesPractical, preset: int,
