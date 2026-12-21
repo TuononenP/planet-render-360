@@ -55,6 +55,7 @@ static func parse_features(text: String, c_lat: float, c_lon: float) -> Dictiona
 	# a Paris 800 m response); first occurrence wins.
 	var seen := {}
 	var part_ways: Array = []
+	var lon_scale := 111320.0 * cos(deg_to_rad(c_lat))
 	for el in parsed.get("elements", []):
 		if not (el is Dictionary):
 			continue
@@ -223,7 +224,10 @@ static func parse_features(text: String, c_lat: float, c_lon: float) -> Dictiona
 		var geom: Array = el.get("geometry", [])
 		if geom.size() < 2:
 			continue
-		var pts: Array[Vector2] = []
+		var geom_size := geom.size()
+		var poly := PackedVector2Array()
+		poly.resize(geom_size)
+		var pcount := 0
 		var min_x := INF
 		var max_x := -INF
 		var min_z := INF
@@ -234,14 +238,17 @@ static func parse_features(text: String, c_lat: float, c_lon: float) -> Dictiona
 			# way from discarding the whole response.
 			if not (node is Dictionary):
 				continue
-			var p := WorldScale.xz_from_latlon(float(node.get("lat", c_lat)),
-				float(node.get("lon", c_lon)), c_lat, c_lon)
-			pts.append(p)
-			min_x = minf(min_x, p.x)
-			max_x = maxf(max_x, p.x)
-			min_z = minf(min_z, p.y)
-			max_z = maxf(max_z, p.y)
-		var poly := PackedVector2Array(pts)
+			var nd: Dictionary = node
+			var px := (float(nd.get("lon", c_lon)) - c_lon) * lon_scale
+			var pz := -(float(nd.get("lat", c_lat)) - c_lat) * 110540.0
+			poly[pcount] = Vector2(px, pz)
+			pcount += 1
+			if px < min_x: min_x = px
+			if px > max_x: max_x = px
+			if pz < min_z: min_z = pz
+			if pz > max_z: max_z = pz
+		if pcount != geom_size:
+			poly.resize(pcount)
 		var aabb := Rect2(min_x, min_z, max_x - min_x, max_z - min_z)
 		# A platform is noted for StationTrains whatever else it is drawn as.
 		if OsmTags.rail_platform(el_tags):
