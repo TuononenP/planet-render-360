@@ -38,18 +38,15 @@ static func plan(data: LocationData, ground: GroundTruth, mask: VegetationMask =
 		var hung := data.country.to_upper() in ["FI", "SE"] and cls in StreetProps.LIT and cls != "pedestrian"
 		if hung or bool(road.get("trolley_wire", false)):
 			lines.append([road, bool(road.get("trolley_wire", false)), hung])
+	if lines.is_empty():
+		return []
 	var bridges := LandmarkSites.bridge_spans(data)
-	var tracks := _track_grid(lines, m, centre)
-	var roads := _road_grid(data, m, centre)
-	var crossings := StreetProps.crossing_grid(data, marking_plan, m)
-	var aprons := StreetProps.apron_grid(marking_plan, m)
-	var keepout := {"tracks": tracks, "roads": roads, "crossings": crossings, "aprons": aprons,
-		"ground": ground, "mask": mask}
-	var centres := _centre_grid(data, 35.0 * m)
-	var replaced := _replaced(data)
-	var rings := _ring_grid(data, 12.0 * m, replaced, false, centre)
-	var models := _ring_grid(data, 12.0 * m, replaced, true, centre)
-	var poles := {}
+	var has_hung := false
+	for entry in lines:
+		if bool(entry[2]):
+			has_hung = true
+			break
+	var centres := _centre_grid(data, 35.0 * m) if has_hung else {}
 	# Every candidate span first, nearest the eye first, so the cap drops
 	# the far ones rather than whichever ways the data lists last.
 	var candidates: Array = []
@@ -72,6 +69,18 @@ static func plan(data: LocationData, ground: GroundTruth, mask: VegetationMask =
 			if _on_bridge_model(a, bridges) or _on_bridge_model(b, bridges):
 				continue
 			candidates.append([mid.distance_squared_to(centre), a, b, entry])
+	if candidates.is_empty():
+		return []
+	var tracks := _track_grid(lines, m, centre)
+	var roads := _road_grid(data, m, centre)
+	var crossings := StreetProps.crossing_grid(data, marking_plan, m)
+	var aprons := StreetProps.apron_grid(marking_plan, m)
+	var keepout := {"tracks": tracks, "roads": roads, "crossings": crossings, "aprons": aprons,
+		"ground": ground, "mask": mask}
+	var replaced := _replaced(data)
+	var rings := _ring_grid(data, 12.0 * m, replaced, false, centre)
+	var models := _ring_grid(data, 12.0 * m, replaced, true, centre)
+	var poles := {}
 	candidates.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
 	for c in candidates:
 		var a: Vector2 = c[1]
