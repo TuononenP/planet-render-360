@@ -14,7 +14,8 @@ const VERSION := 1
 ## these change, a release when its version does.
 const SOURCES: Array[String] = ["res://scripts/generation/pbr_textures.gd",
 	"res://scripts/generation/pbr_catalog.gd", "res://scripts/generation/roof_metal_maps.gd",
-	"res://scripts/generation/facade_shader.gd", "res://scripts/generation/road_surface.gd"]
+	"res://scripts/generation/facade_shader.gd", "res://scripts/generation/road_surface.gd",
+	"res://scripts/render/mobile_luts.gd"]
 
 static var _tag := ""
 ## path -> Texture2D made this session and not written yet.

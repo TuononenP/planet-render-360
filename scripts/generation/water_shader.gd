@@ -66,6 +66,8 @@ uniform float temperate_sea = 0.0;
 uniform vec3 sea_shallow = vec3(0.020, 0.185, 0.190);
 uniform vec3 sea_deep = vec3(0.004, 0.034, 0.088);
 uniform float harbour = 0.0;
+uniform sampler2D water_lut : filter_linear_mipmap, repeat_enable;
+uniform float use_water_lut = 0.0;
 
 // @SNOW
 // @CLOUD_SHADOW
@@ -74,6 +76,7 @@ varying float openv;
 varying float seav;
 varying float shorev;
 varying vec2 flowv;
+varying float v_cloud_sh;
 
 float w_hash(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -130,6 +133,7 @@ void vertex() {
 	seav = COLOR.g;
 	shorev = COLOR.b;
 	flowv = UV2;
+	v_cloud_sh = use_water_lut > 0.5 ? cloud_shadow_at(wpos / units_per_metre) : 0.0;
 	if (water_quality >= 2 && seav > 0.5) {
 		vec2 pm = wpos.xz / units_per_metre;
 		vec2 wd = normalize(wind);
@@ -156,27 +160,40 @@ void fragment() {
 	// Rivers: the surface pattern rides the current downstream.
 	vec2 adv = flowv * t;
 	vec2 pf = pm - adv;
-	vec2 chop = vec2(0.0);
-	// Low sine steepness: alone they band into visible stripes; the
-	// value-noise octaves break them into irregular chop.
-	chop += wave_slope(pf, normalize(vec2(0.86, 0.51)), 3.7, 0.032, t, pixel_m);
-	chop += wave_slope(pf, normalize(vec2(-0.42, 0.91)), 2.3, 0.026, t, pixel_m);
-	chop += wave_slope(pf, normalize(vec2(0.97, -0.24)), 1.3, 0.020, t, pixel_m);
-	chop += wave_slope(pf, normalize(vec2(-0.71, -0.70)), 0.8, 0.016, t, pixel_m);
-	chop += noise_grad(pf * 0.55 + wd * t * 0.18) * 0.070 * water_wave_weight(pixel_m, 1.0 / 0.55);
-	chop += noise_grad(pf * 1.9 - wd.yx * t * 0.29) * 0.040 * water_wave_weight(pixel_m, 1.0 / 1.9);
-	// Metre chop fades with distance (it would shimmer); wind waves and
-	// swell keep the far surface broken into reflection streaks.
-	vec2 s = chop / (1.0 + dist_m / 70.0);
-	vec2 wv = noise_grad(pf / 9.0 + wd * t * 0.06) * 0.11 * water_wave_weight(pixel_m, 9.0)
-		+ noise_grad(pf / 4.3 - wd * t * 0.09) * 0.06 * water_wave_weight(pixel_m, 4.3);
-	s += wv * (0.45 + 0.55 * smoothstep(40.0, 400.0, dist_m));
-	if (seav > 0.5) {
-		s += wave_slope(pm, wd, 46.0, 0.048, t, pixel_m) + wave_slope(pm, normalize(wd + vec2(0.4, -0.3)), 27.0, 0.042, t * 1.1, pixel_m);
+	vec2 s = vec2(0.0);
+	float lut_foam = 0.5;
+	if (use_water_lut > 0.5) {
+		// Mobile TBDR fast path: 2 scrolling pre-baked normal+foam LUT fetches
+		// replace 10+ procedural sine/noise gradients per water pixel.
+		vec4 w1 = texture(water_lut, pf * 0.065 + wd * t * 0.025);
+		vec4 w2 = texture(water_lut, pf * 0.018 - wd.yx * t * 0.012);
+		vec2 chop_s = (w1.rg * 2.0 - 1.0) * 0.14 / (1.0 + dist_m / 90.0);
+		vec2 swell_s = (w2.rg * 2.0 - 1.0) * (seav > 0.5 ? 0.14 : 0.09);
+		s = chop_s + swell_s;
+		lut_foam = w1.b * 0.65 + w2.b * 0.35;
+	} else {
+		vec2 chop = vec2(0.0);
+		// Low sine steepness: alone they band into visible stripes; the
+		// value-noise octaves break them into irregular chop.
+		chop += wave_slope(pf, normalize(vec2(0.86, 0.51)), 3.7, 0.032, t, pixel_m);
+		chop += wave_slope(pf, normalize(vec2(-0.42, 0.91)), 2.3, 0.026, t, pixel_m);
+		chop += wave_slope(pf, normalize(vec2(0.97, -0.24)), 1.3, 0.020, t, pixel_m);
+		chop += wave_slope(pf, normalize(vec2(-0.71, -0.70)), 0.8, 0.016, t, pixel_m);
+		chop += noise_grad(pf * 0.55 + wd * t * 0.18) * 0.070 * water_wave_weight(pixel_m, 1.0 / 0.55);
+		chop += noise_grad(pf * 1.9 - wd.yx * t * 0.29) * 0.040 * water_wave_weight(pixel_m, 1.0 / 1.9);
+		// Metre chop fades with distance (it would shimmer); wind waves and
+		// swell keep the far surface broken into reflection streaks.
+		s = chop / (1.0 + dist_m / 70.0);
+		vec2 wv = noise_grad(pf / 9.0 + wd * t * 0.06) * 0.11 * water_wave_weight(pixel_m, 9.0)
+			+ noise_grad(pf / 4.3 - wd * t * 0.09) * 0.06 * water_wave_weight(pixel_m, 4.3);
+		s += wv * (0.45 + 0.55 * smoothstep(40.0, 400.0, dist_m));
+		if (seav > 0.5) {
+			s += wave_slope(pm, wd, 46.0, 0.048, t, pixel_m) + wave_slope(pm, normalize(wd + vec2(0.4, -0.3)), 27.0, 0.042, t * 1.1, pixel_m);
+		}
 	}
 	// Live rain: drop rings near by. Wind comes with it, so it also
 	// raises the whole wave field.
-	if (climate_rain > 0.0) {
+	if (climate_rain > 0.0 && use_water_lut < 0.5) {
 		// Near rings, wider ones that survive a coarser pixel, and past
 		// both a fine stipple, so drizzle still marks the water from a quay.
 		s += (rain_ripples(pm, t, pixel_m) + rain_ripples(pm * 0.3, t * 0.8, pixel_m * 0.3) * 0.5) * 0.16;
@@ -244,7 +261,7 @@ void fragment() {
 	}
 	vec3 col = mix(shallow_c, deep_c, open_w);
 	// Drifting cloud shadow across water (matches SkyShader + FarSurface).
-	float csh = cloud_shadow_at(wpos / units_per_metre);
+	float csh = use_water_lut > 0.5 ? v_cloud_sh : cloud_shadow_at(wpos / units_per_metre);
 	float sun_up = smoothstep(0.04, 0.28, cloud_sun_dir.y);
 	float direct_sun = sun_up * clamp(climate_snow_glint, 0.0, 1.0);
 	// Beer-Lambert shallow-water bed translucency, wave-refracted substrate
@@ -277,16 +294,23 @@ void fragment() {
 	// Shore foam: a broken, breathing band along the rim; surf on the sea.
 	float surf = seav > 0.5 ? mix(1.0, 0.12, harbour) : 0.35;
 	float band = (1.0 - smoothstep(0.0, mix(2.5, 9.0, surf), shore));
-	float pulse = 0.5 + 0.5 * sin(t * 0.8 - shore * 0.35 + w_noise(pm * 0.05) * 6.0);
-	float brk = smoothstep(0.45, 0.85, w_noise(pf * 0.9 + vec2(t * 0.15, 0.0)) * 0.6
-		+ w_noise(pf * 3.1 - t * 0.2) * 0.4);
-	// Foam is lace, not blobs: thin connected filaments on warped noise.
+	float foam = 0.0;
 	float lace = 0.0;
-	if (band > 0.0 || climate_rain > 0.3) {
-		vec2 warp = vec2(w_noise(pf * 0.7 + t * 0.05), w_noise(pf * 0.7 + 9.1 - t * 0.04)) * 1.2;
-		lace = smoothstep(0.62, 0.92, 1.0 - abs(2.0 * w_noise((pf + warp) * 2.6) - 1.0));
+	if (use_water_lut > 0.5) {
+		float pulse = 0.5 + 0.5 * sin(t * 0.8 - shore * 0.35);
+		foam = band * mix(0.55, 1.0, pulse) * smoothstep(0.35, 0.85, lut_foam) * surf;
+		lace = lut_foam;
+	} else {
+		float pulse = 0.5 + 0.5 * sin(t * 0.8 - shore * 0.35 + w_noise(pm * 0.05) * 6.0);
+		float brk = smoothstep(0.45, 0.85, w_noise(pf * 0.9 + vec2(t * 0.15, 0.0)) * 0.6
+			+ w_noise(pf * 3.1 - t * 0.2) * 0.4);
+		// Foam is lace, not blobs: thin connected filaments on warped noise.
+		if (band > 0.0 || climate_rain > 0.3) {
+			vec2 warp = vec2(w_noise(pf * 0.7 + t * 0.05), w_noise(pf * 0.7 + 9.1 - t * 0.04)) * 1.2;
+			lace = smoothstep(0.62, 0.92, 1.0 - abs(2.0 * w_noise((pf + warp) * 2.6) - 1.0));
+		}
+		foam = band * mix(0.55, 1.0, pulse) * mix(brk, brk * lace, 0.65) * surf;
 	}
-	float foam = band * mix(0.55, 1.0, pulse) * mix(brk, brk * lace, 0.65) * surf;
 	// Current streaks: foam lines drawn out along the flow near banks.
 	float fl = length(flowv);
 	if (fl > 0.01) {

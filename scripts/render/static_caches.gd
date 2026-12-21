@@ -175,6 +175,7 @@ static func release_all() -> void:
 	WaterWakes._collar_mat = null
 	Precipitation._drift_shader = null
 	SharedShader._by_code.clear()
+	MobileLuts.clear_cache()
 	PrivacyHero._disc = null
 	VideoScaler._shader = null
 	AccentSun.refresh = Callable()

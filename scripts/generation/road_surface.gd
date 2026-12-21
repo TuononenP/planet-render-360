@@ -629,9 +629,16 @@ static func material(target: Color) -> ShaderMaterial:
 	if _mat != null:
 		return _mat
 	var sh := Shader.new()
-	sh.code = CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL).replace("// @DEPTH", DEPTH_GLSL) \
+	var code := CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL).replace("// @DEPTH", DEPTH_GLSL) \
 		.replace("// @LINE_MATH", LINE_GLSL).replace("// @GLOW", StreetGlow.GLSL) \
 		.replace("// @CLOUD_SHADOW", TerrainGlsl.CLOUD_SHADOW_GLSL)
+	if not RenderQuality.is_forward_plus():
+		code = code.replace("diffuse_burley", "diffuse_lambert") \
+			.replace("uniform sampler2D nor_tex : hint_normal, filter_linear_mipmap_anisotropic",
+				"uniform sampler2D nor_tex : hint_normal, filter_linear_mipmap") \
+			.replace("uniform sampler2D rough_tex : filter_linear_mipmap_anisotropic",
+				"uniform sampler2D rough_tex : filter_linear_mipmap")
+	sh.code = code
 	_mat = ShaderMaterial.new()
 	_mat.shader = sh
 	var mean: Color = (MaterialLibrary.PBR_SETS["asphalt"] as Dictionary)["mean"]
@@ -690,10 +697,19 @@ static func paved_material(set_name: String, target: Color, traffic: float = 0.0
 		sett: bool = false, paving: bool = false) -> ShaderMaterial:
 	if _paved_shader == null:
 		_paved_shader = Shader.new()
-		_paved_shader.code = PAVED_CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
+		var pcode := PAVED_CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
 			.replace("// @DEPTH", DEPTH_GLSL).replace("// @GLOW", StreetGlow.GLSL) \
 			.replace("// @PAVING", PavingGlsl.CODE) \
 			.replace("// @CLOUD_SHADOW", TerrainGlsl.CLOUD_SHADOW_GLSL)
+		if not RenderQuality.is_forward_plus():
+			pcode = pcode.replace("diffuse_burley", "diffuse_lambert") \
+				.replace("uniform sampler2D nor_tex : hint_normal, filter_linear_mipmap_anisotropic",
+					"uniform sampler2D nor_tex : hint_normal, filter_linear_mipmap") \
+				.replace("uniform sampler2D rough_tex : hint_roughness_r, filter_linear_mipmap_anisotropic",
+					"uniform sampler2D rough_tex : hint_roughness_r, filter_linear_mipmap") \
+				.replace("uniform sampler2D snow_nor : hint_normal, filter_linear_mipmap_anisotropic",
+					"uniform sampler2D snow_nor : hint_normal, filter_linear_mipmap")
+		_paved_shader.code = pcode
 	var row: Dictionary = MaterialLibrary.PBR_SETS[set_name]
 	var t := MaterialLibrary._calib_tint(row["mean"], target)
 	var tv := Vector3(t.r, t.g, t.b)

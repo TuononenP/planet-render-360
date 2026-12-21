@@ -256,6 +256,8 @@ uniform vec3 water_shallow = vec3(0.035, 0.075, 0.070);
 uniform vec3 water_deep = vec3(0.018, 0.040, 0.042);
 // WaterShader far_rough: the gloss the near water ends on at its edge.
 uniform float water_far_rough = 0.09;
+uniform sampler2D water_lut : filter_linear_mipmap, repeat_enable;
+uniform float use_water_lut = 0.0;
 varying vec3 wpos;
 varying vec3 wnrm;
 void vertex() {
@@ -331,7 +333,7 @@ void fragment() {
 		dem_w = max(dem_w, w);
 	}
 	nw = normalize(mix(nw, dem_n, dem_w * mix(0.7, 0.92, smoothstep(5000.0, 16000.0, dist)) * (1.0 - water)));
-	if (fade > 0.01) {
+	if (fade > 0.01 && (far_quality >= 2 || dem_w < 0.35)) {
 		vec2 gr = t_relief(wpos.xz, max(55.0, dist * 0.005), far_quality >= 2 ? 4 : 2);
 		nw = normalize(nw - vec3(gr.x, 0.0, gr.y) * 48.0 * (0.25 + 0.75 * steep0) * fade * (1.0 - water) * (1.0 - 0.75 * vegf) * (1.0 - 0.85 * dem_w));
 	}
@@ -339,24 +341,31 @@ void fragment() {
 	// (roughness) instead of leaving a flat mirror of the pale horizon.
 	float water_lost = 0.0;
 	if (water > 0.01) {
-		float wave_scale = max(25.0, dist * 0.004);
-		vec2 wg = t_relief(wpos.xz + vec2(TIME * 0.6, TIME * 0.25), wave_scale, 2);
-		// The second relief octave is 2.1x finer. Distance alone misses
-		// the large pixel footprint when looking across a flat bay.
-		float ww = water_wave_weight(water_pixel_m, wave_scale / 2.1);
-		vec2 s = wg * 4.0 * ww;
-		// The near sea's 46 m and 27 m swell (WaterShader), so its
-		// reflection streaks carry on past the detailed ground.
-		vec2 wd = vec2(0.8, 0.6);
-		vec2 wd2 = normalize(wd + vec2(0.4, -0.3));
-		float k1 = 6.2831853 / 46.0;
-		float k2 = 6.2831853 / 27.0;
-		float w1 = water_wave_weight(water_pixel_m, 46.0);
-		float w2 = water_wave_weight(water_pixel_m, 27.0);
-		s += wd * 0.048 * cos(dot(wd, wpos.xz) * k1 - TIME * sqrt(9.81 * k1)) * w1;
-		s += wd2 * 0.042 * cos(dot(wd2, wpos.xz) * k2 - TIME * 1.1 * sqrt(9.81 * k2)) * w2;
-		water_lost = 0.5 * (0.048 * 0.048 * (1.0 - w1) + 0.042 * 0.042 * (1.0 - w2)) + 0.012 * (1.0 - ww);
-		nw = normalize(mix(nw, normalize(vec3(-s.x, 1.0, -s.y)), water));
+		if (use_water_lut > 0.5) {
+			vec2 s = (texture(water_lut, wpos.xz * 0.015 + vec2(TIME * 0.008, TIME * 0.004)).rg * 2.0 - 1.0)
+				* 0.10 * water_wave_weight(water_pixel_m, 30.0);
+			water_lost = 0.012;
+			nw = normalize(mix(nw, normalize(vec3(-s.x, 1.0, -s.y)), water));
+		} else {
+			float wave_scale = max(25.0, dist * 0.004);
+			vec2 wg = t_relief(wpos.xz + vec2(TIME * 0.6, TIME * 0.25), wave_scale, 2);
+			// The second relief octave is 2.1x finer. Distance alone misses
+			// the large pixel footprint when looking across a flat bay.
+			float ww = water_wave_weight(water_pixel_m, wave_scale / 2.1);
+			vec2 s = wg * 4.0 * ww;
+			// The near sea's 46 m and 27 m swell (WaterShader), so its
+			// reflection streaks carry on past the detailed ground.
+			vec2 wd = vec2(0.8, 0.6);
+			vec2 wd2 = normalize(wd + vec2(0.4, -0.3));
+			float k1 = 6.2831853 / 46.0;
+			float k2 = 6.2831853 / 27.0;
+			float w1 = water_wave_weight(water_pixel_m, 46.0);
+			float w2 = water_wave_weight(water_pixel_m, 27.0);
+			s += wd * 0.048 * cos(dot(wd, wpos.xz) * k1 - TIME * sqrt(9.81 * k1)) * w1;
+			s += wd2 * 0.042 * cos(dot(wd2, wpos.xz) * k2 - TIME * 1.1 * sqrt(9.81 * k2)) * w2;
+			water_lost = 0.5 * (0.048 * 0.048 * (1.0 - w1) + 0.042 * 0.042 * (1.0 - w2)) + 0.012 * (1.0 - ww);
+			nw = normalize(mix(nw, normalize(vec3(-s.x, 1.0, -s.y)), water));
+		}
 		// Open-water colour from the near sea, lightly modulated by the
 		// photo so sandbanks and river plumes still show.
 		vec3 sea_c = mix(water_shallow, water_deep, 0.85);
@@ -464,7 +473,11 @@ static func drape_material(fine: Texture2D, coarse: Texture2D,
 	var preset := data.quality_preset if data != null else RenderSettings.Preset.HIGH
 	TerrainGlsl.bind(mat, preset)
 	var q := RenderSettings.clamp_preset(preset)
-	mat.set_shader_parameter("far_quality", mini(q, 1) if not RenderQuality.is_forward_plus() else q)
+	var mobile := not RenderQuality.is_forward_plus()
+	mat.set_shader_parameter("far_quality", mini(q, 1) if mobile else q)
+	if mobile:
+		mat.set_shader_parameter("water_lut", MobileLuts.water_lut())
+		mat.set_shader_parameter("use_water_lut", 1.0)
 	if data != null:
 		var aspect := aspect_params(data)
 		mat.set_shader_parameter("sun_side", aspect["sun_side"])

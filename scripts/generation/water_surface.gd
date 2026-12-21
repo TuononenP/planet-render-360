@@ -205,12 +205,16 @@ static func fresh_material(preset: int = RenderSettings.Preset.HIGH) -> ShaderMa
 		.replace("// @CLOUD_SHADOW", TerrainGlsl.CLOUD_SHADOW_GLSL)
 	var m := ShaderMaterial.new()
 	m.shader = sh
+	var mobile := not RenderQuality.is_forward_plus()
 	var params := {
-		"water_quality": mini(preset, 1) if not RenderQuality.is_forward_plus() else preset,
+		"water_quality": mini(preset, 1) if mobile else preset,
 		"shore_m": SHORE_M,
 		"units_per_metre": WorldScale.metres_to_units(),
 		"wind": WaterShader.WIND,
+		"use_water_lut": 1.0 if mobile else 0.0,
 	}
+	if mobile:
+		params["water_lut"] = MobileLuts.water_lut()
 	for k in params:
 		m.set_shader_parameter(k, params[k])
 	m.set_meta(MaterialLibrary.SHADER_PARAMS_META, params)

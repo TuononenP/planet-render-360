@@ -231,10 +231,14 @@ func _process(delta: float) -> void:
 	if _drift_accum < drift_step:
 		return
 	# Wind speed scales gently with cover: fair-weather cumulus creep,
-	# frontal decks move a little faster.
+	# frontal decks move a little faster. Mobile drives SkyShader via
+	# the global `cloud_shadow_drift` uniform so sky_material is not
+	# dirtied and Sky.PROCESS_MODE_INCREMENTAL avoids rebuilding the
+	# radiance cubemap every drift step.
 	_drift = fmod(_drift + _drift_accum * lerpf(0.004, 0.008, cloud_cover / 100.0), 1000.0)
 	_drift_accum = 0.0
-	sky_material.set_shader_parameter("drift", _drift)
+	if RenderQuality.is_forward_plus():
+		sky_material.set_shader_parameter("drift", _drift)
 	RenderingServer.global_shader_parameter_set("cloud_shadow_drift", _drift)
 
 # --- State API ---
@@ -365,7 +369,7 @@ func set_season(value: int) -> void:
 ## features (RenderQuality) for a RenderSettings preset.
 func set_quality(preset: int) -> void:
 	_preset = RenderSettings.clamp_preset(preset)
-	sun.directional_shadow_max_distance = RenderSettings.shadow_distance_for(_preset)
+	sun.directional_shadow_max_distance = RenderSettings.shadow_distance_for(_preset, RenderQuality.is_forward_plus())
 	sun.shadow_blur = RenderSettings.shadow_blur_for(_preset)
 	sky_material.set_shader_parameter("octaves", RenderSettings.cloud_octaves_for(_preset, RenderQuality.is_forward_plus()))
 	# Mobile High skips SkyShader's 3-slice parallax cumulus + cirrus + light march.
@@ -425,10 +429,10 @@ func _build_sun() -> void:
 		sun.directional_shadow_split_3 = 0.42
 		sun.directional_shadow_blend_splits = true
 	else:
-		# Mobile uses 2 splits (half the shadow draw calls) with a tighter near
-		# cascade so street-level shadows stay crisp without crawling.
+		# Mobile uses 2 splits (half the shadow draw calls) with a 12% near
+		# split (~120 m at 1000 m reach) so street-level shadows stay crisp.
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_split_1 = 0.08
+		sun.directional_shadow_split_1 = 0.12
 		sun.directional_shadow_blend_splits = false
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.2
@@ -442,6 +446,9 @@ func _build_environment() -> void:
 	shader.code = SkyShader.CODE
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = shader
+	if not RenderQuality.is_forward_plus():
+		sky_material.set_shader_parameter("cloud_lut", MobileLuts.cloud_lut())
+		sky_material.set_shader_parameter("use_cloud_lut", 1.0)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	# Uniform-driven updates only (see DRIFT_STEP_S): spread the

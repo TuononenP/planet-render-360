@@ -22,6 +22,7 @@ uniform int octaves = 5;
 // short light march toward the sun.
 uniform int cloud_quality = 2;
 uniform float drift = 0.0;
+global uniform float cloud_shadow_drift;
 uniform vec2 wind = vec2(0.8, 0.6);
 // Season shape of the deck: stretch along the wind (1 = cumulus heaps,
 // >1 = flatter stratiform sheets) and edge softness.
@@ -46,6 +47,8 @@ uniform float moon_illum = 1.0;
 uniform float flash = 0.0;
 uniform vec3 flash_dir = vec3(0.0, 1.0, 0.0);
 uniform float flash_spread = 1.0;
+uniform sampler2D cloud_lut : filter_linear_mipmap, repeat_enable;
+uniform float use_cloud_lut = 0.0;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -129,9 +132,9 @@ float hg_phase(float mu, float g) {
 }
 
 // One dome-projected cloud slice at relative altitude `h_scale` (1.0 = main deck).
-vec2 cloud_proj(vec3 d, float y, vec2 wd, vec2 wn, float h_scale) {
+vec2 cloud_proj(vec3 d, float y, vec2 wd, vec2 wn, float h_scale, float dr) {
 	vec2 u = d.xz / (y + 0.10 * h_scale) * (1.3 / h_scale);
-	return wd * (dot(u, wd) / cloud_stretch) + wn * dot(u, wn) + wind * drift;
+	return wd * (dot(u, wd) / cloud_stretch) + wn * dot(u, wn) + wind * dr;
 }
 
 void sky() {
@@ -156,8 +159,14 @@ void sky() {
 	// Sun glare: a tight bright core and a controlled aureole in the
 	// sun's own light, under the clouds (kept below HDR bloom outside the
 	// inner ~3 deg corona so wide glow mips do not wash out the sky).
-	col += LIGHT0_COLOR * LIGHT0_ENERGY * sun_disc
-		* (pow(m, 1600.0) * 0.42 + pow(m, 180.0) * 0.045 + pow(m, 18.0) * 0.010 + pow(m, 4.0) * 0.0025);
+	if (use_cloud_lut > 0.5) {
+		float om = 1.0 - m;
+		col += LIGHT0_COLOR * LIGHT0_ENERGY * sun_disc
+			* (exp2(-om * 2308.0) * 0.42 + exp2(-om * 260.0) * 0.045 + exp2(-om * 26.0) * 0.010 + (m * m) * (m * m) * 0.0025);
+	} else {
+		col += LIGHT0_COLOR * LIGHT0_ENERGY * sun_disc
+			* (pow(m, 1600.0) * 0.42 + pow(m, 180.0) * 0.045 + pow(m, 18.0) * 0.010 + pow(m, 4.0) * 0.0025);
+	}
 	if (twilight > 0.001) {
 		// Opposite the low sun: Earth's shadow (blue-grey band on the
 		// horizon) under the pink Belt of Venus.
@@ -187,6 +196,7 @@ void sky() {
 
 	float alpha = 0.0;
 	if (y > -0.02) {
+		float dr = AT_CUBEMAP_PASS ? 0.0 : (use_cloud_lut > 0.5 ? cloud_shadow_drift : drift);
 		bool hq = !AT_CUBEMAP_PASS && cloud_quality >= 2;
 		vec2 wd = normalize(wind);
 		vec2 wn = vec2(-wd.y, wd.x);
@@ -194,7 +204,7 @@ void sky() {
 			// Cirrus: a thin, high, wind-combed veil above the deck,
 			// brightest toward the sun. Drawn first, so cumulus covers it.
 			vec2 cu = d.xz / (y + 0.04) * 0.55;
-			cu = wd * dot(cu, wd) * 0.22 + wn * dot(cu, wn) * 1.6 + wind * drift * 0.4;
+			cu = wd * dot(cu, wd) * 0.22 + wn * dot(cu, wn) * 1.6 + wind * dr * 0.4;
 			cu += 0.6 * vec2(vnoise(cu * 0.5 + 3.1), vnoise(cu * 0.5 + 9.7));
 			float cl;
 			float ci = smoothstep(0.56, 0.86, fbm(cu, 4, cl));
@@ -204,62 +214,79 @@ void sky() {
 		}
 		// Dome projection keeps the horizon finite and compresses the
 		// deck into a band toward the horizon, like a real cloud layer.
-		vec2 uv0 = cloud_proj(d, y, wd, wn, 1.0);
-		vec2 warp = 0.45 * vec2(vnoise(uv0 * 0.35), vnoise(uv0 * 0.35 + vec2(7.3, 2.1))) - 0.225;
-		vec2 uv = uv0 + warp;
-		int n = AT_CUBEMAP_PASS ? 2 : octaves;
-		float low;
-		float den = fbm(uv, n, low);
-		// Value-noise FBM clusters around 0.5, so cover maps onto a
-		// narrow threshold range to give the matching sky fraction.
+		vec2 uv0 = cloud_proj(d, y, wd, wn, 1.0, dr);
 		float thr = 0.5 + (0.5 - cloud_cover) * 0.36;
 		float c = 0.0;
 		float lit = 0.5;
 		float thick = 0.0;
-		if (hq) {
-			// 3-slice parallax cumulus (base, core, sunlit upper crown):
-			// upper towers overhang the shadowed base with real altitude
-			// separation, zero geometry faceting (AC-11).
-			float ero = vnoise(uv * 7.0 + wind * drift * 0.6) * 0.65 + vnoise(uv * 17.0) * 0.35;
-			float den_mid = den - (ero - 0.5) * 0.07 * (1.0 - smoothstep(thr, thr + 0.2, den));
-			vec2 uv_base = cloud_proj(d, y, wd, wn, 0.86) + warp;
-			vec2 uv_top = cloud_proj(d, y, wd, wn, 1.22) + warp;
-			float l_base;
-			float l_top;
-			int n_slice = max(n - 2, 3);
-			float den_base = fbm(uv_base, n_slice, l_base) - (ero - 0.5) * 0.05;
-			float den_top = fbm(uv_top, n_slice, l_top) - (ero - 0.5) * 0.08;
-			float c_base = smoothstep(thr - 0.015, thr + cloud_soft * 0.9, den_base);
-			float c_mid = smoothstep(thr - 0.02, thr + cloud_soft, den_mid);
-			float c_top = smoothstep(thr + 0.025, thr + cloud_soft * 1.15 + 0.04, den_top);
-			// Front-to-back transmittance from base -> mid -> crown.
-			float t_acc = 1.0;
-			float w_base = c_base * 0.72;
-			float w_mid = c_mid * 0.82 * (1.0 - w_base);
-			float w_top = c_top * 0.90 * (1.0 - w_base) * (1.0 - c_mid * 0.65);
-			t_acc = (1.0 - w_base) * (1.0 - c_mid * 0.75) * (1.0 - c_top * 0.65);
-			c = clamp(1.0 - t_acc, 0.0, 1.0);
-			c = max(c, overcast * (0.80 + 0.20 * den_mid));
-			// Sunward light march + Beer-Powder + altitude stratification.
-			vec2 sxz = normalize(sun_dir.xz + vec2(1e-4)) * 0.09;
-			float toward = fbm2(uv + sxz);
-			float od = max(toward - thr, 0.0)
-				+ max(fbm2(uv + sxz * 2.2) - thr, 0.0)
-				+ max(fbm2(uv + sxz * 3.6) - thr, 0.0);
-			float beer = exp(-od * 6.8);
-			float powder = 1.0 - exp(-max(den_mid - thr, 0.0) * 18.0);
-			float grad_lit = clamp(0.5 + (low - toward) * 5.0, 0.0, 1.0);
-			float slice_sum = max(w_base + w_mid + w_top, 1e-4);
-			float alt_lit = (w_base * 0.28 + w_mid * 0.68 + w_top * 1.08) / slice_sum;
-			lit = clamp(mix(grad_lit, beer * mix(1.0, powder, 0.42), 0.58) * mix(0.75, 1.18, alt_lit), 0.0, 1.0);
-			thick = smoothstep(thr, thr + 0.28, mix(den_mid, max(den_base, den_mid), 0.45));
-		} else {
+		if (use_cloud_lut > 0.5 && !AT_CUBEMAP_PASS && !hq) {
+			// Mobile TBDR fast path: 3 bilinear LUT fetches replace 32+ procedural
+			// noise hashes per sky pixel (40-60% of the mobile frame).
+			vec2 luv0 = uv0 * 0.14;
+			vec2 lwarp = (texture(cloud_lut, luv0 * 0.35).ba - 0.5) * 0.08;
+			vec2 luv = luv0 + lwarp;
+			vec2 cd = texture(cloud_lut, luv).rg;
+			float den = cd.r;
+			float low = cd.g;
 			c = smoothstep(thr - 0.02, thr + cloud_soft, den);
 			c = max(c, overcast * (0.80 + 0.20 * den));
-			vec2 sxz = normalize(sun_dir.xz + vec2(1e-4)) * 0.09;
-			float toward = fbm2(uv + sxz);
+			vec2 sxz = normalize(sun_dir.xz + vec2(1e-4)) * 0.013;
+			float toward = texture(cloud_lut, luv + sxz).g;
 			lit = clamp(0.5 + (low - toward) * 5.0, 0.0, 1.0);
 			thick = smoothstep(thr, thr + 0.3, den);
+		} else {
+			vec2 warp = 0.45 * vec2(vnoise(uv0 * 0.35), vnoise(uv0 * 0.35 + vec2(7.3, 2.1))) - 0.225;
+			vec2 uv = uv0 + warp;
+			int n = AT_CUBEMAP_PASS ? 2 : octaves;
+			float low;
+			float den = fbm(uv, n, low);
+			// Value-noise FBM clusters around 0.5, so cover maps onto a
+			// narrow threshold range to give the matching sky fraction.
+			if (hq) {
+				// 3-slice parallax cumulus (base, core, sunlit upper crown):
+				// upper towers overhang the shadowed base with real altitude
+				// separation, zero geometry faceting (AC-11).
+				float ero = vnoise(uv * 7.0 + wind * dr * 0.6) * 0.65 + vnoise(uv * 17.0) * 0.35;
+				float den_mid = den - (ero - 0.5) * 0.07 * (1.0 - smoothstep(thr, thr + 0.2, den));
+				vec2 uv_base = cloud_proj(d, y, wd, wn, 0.86, dr) + warp;
+				vec2 uv_top = cloud_proj(d, y, wd, wn, 1.22, dr) + warp;
+				float l_base;
+				float l_top;
+				int n_slice = max(n - 2, 3);
+				float den_base = fbm(uv_base, n_slice, l_base) - (ero - 0.5) * 0.05;
+				float den_top = fbm(uv_top, n_slice, l_top) - (ero - 0.5) * 0.08;
+				float c_base = smoothstep(thr - 0.015, thr + cloud_soft * 0.9, den_base);
+				float c_mid = smoothstep(thr - 0.02, thr + cloud_soft, den_mid);
+				float c_top = smoothstep(thr + 0.025, thr + cloud_soft * 1.15 + 0.04, den_top);
+				// Front-to-back transmittance from base -> mid -> crown.
+				float t_acc = 1.0;
+				float w_base = c_base * 0.72;
+				float w_mid = c_mid * 0.82 * (1.0 - w_base);
+				float w_top = c_top * 0.90 * (1.0 - w_base) * (1.0 - c_mid * 0.65);
+				t_acc = (1.0 - w_base) * (1.0 - c_mid * 0.75) * (1.0 - c_top * 0.65);
+				c = clamp(1.0 - t_acc, 0.0, 1.0);
+				c = max(c, overcast * (0.80 + 0.20 * den_mid));
+				// Sunward light march + Beer-Powder + altitude stratification.
+				vec2 sxz = normalize(sun_dir.xz + vec2(1e-4)) * 0.09;
+				float toward = fbm2(uv + sxz);
+				float od = max(toward - thr, 0.0)
+					+ max(fbm2(uv + sxz * 2.2) - thr, 0.0)
+					+ max(fbm2(uv + sxz * 3.6) - thr, 0.0);
+				float beer = exp(-od * 6.8);
+				float powder = 1.0 - exp(-max(den_mid - thr, 0.0) * 18.0);
+				float grad_lit = clamp(0.5 + (low - toward) * 5.0, 0.0, 1.0);
+				float slice_sum = max(w_base + w_mid + w_top, 1e-4);
+				float alt_lit = (w_base * 0.28 + w_mid * 0.68 + w_top * 1.08) / slice_sum;
+				lit = clamp(mix(grad_lit, beer * mix(1.0, powder, 0.42), 0.58) * mix(0.75, 1.18, alt_lit), 0.0, 1.0);
+				thick = smoothstep(thr, thr + 0.28, mix(den_mid, max(den_base, den_mid), 0.45));
+			} else {
+				c = smoothstep(thr - 0.02, thr + cloud_soft, den);
+				c = max(c, overcast * (0.80 + 0.20 * den));
+				vec2 sxz = normalize(sun_dir.xz + vec2(1e-4)) * 0.09;
+				float toward = fbm2(uv + sxz);
+				lit = clamp(0.5 + (low - toward) * 5.0, 0.0, 1.0);
+				thick = smoothstep(thr, thr + 0.3, den);
+			}
 		}
 		vec3 cc = mix(cloud_shade, cloud_lit, lit * (1.0 - 0.52 * thick));
 		// Dual-lobe Henyey-Greenstein forward silver lining + subtle back-scatter

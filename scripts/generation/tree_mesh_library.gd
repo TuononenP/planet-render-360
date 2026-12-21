@@ -62,7 +62,7 @@ void fragment() {
 	float ao = clamp(COLOR.g, 0.0, 1.0);
 	c *= mix(vec3(0.86, 0.95, 1.1), vec3(1.0), smoothstep(0.3, 0.95, ao));
 	float snow_load = 0.0;
-	if (snow > 0.0) {
+	if (snow > 0.0 && climate_snow_on > 0.001) {
 		// Snow sits in clumps on the upper sprays, not as an even frost,
 		// and is the ground's own snow.
 		float clump = snow_noise(wpos.xz / 0.45 + wpos.y * 0.7) * 0.65 + snow_noise(wpos.xz / 0.17) * 0.35;
@@ -310,9 +310,15 @@ static func leaf_material(kind: String, tint: Color, snow: float, sway: float,
 		_shader_leaf = Shader.new()
 		var leaf_code := LEAF_SHADER.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
 			.replace("// @AUTUMN", WeatherGlsl.AUTUMN_GLSL)
-		if OS.has_feature("mobile"):
-			# Keep ALPHA_ANTIALIASING_EDGE to prevent leaf cutout flicker; skip near noise.
-			leaf_code = leaf_code.replace("if (near_crown > 0.01) {", "if (false) {")
+		if OS.has_feature("mobile") or not RenderQuality.is_forward_plus():
+			# Keep ALPHA_ANTIALIASING_EDGE to prevent leaf cutout flicker;
+			# skip near noise, edge_fade screen derivatives, and leaf anisotropy.
+			leaf_code = leaf_code \
+				.replace("render_mode cull_disabled, depth_draw_opaque;",
+					"render_mode cull_disabled, depth_draw_opaque, diffuse_lambert;") \
+				.replace("filter_linear_mipmap_anisotropic", "filter_linear_mipmap") \
+				.replace("if (near_crown > 0.01) {", "if (false) {") \
+				.replace("if (edge_fade && PROJECTION_MATRIX[3][3] == 0.0) {", "if (false) {")
 		_shader_leaf.code = leaf_code
 	var m := ShaderMaterial.new()
 	m.shader = _shader_leaf

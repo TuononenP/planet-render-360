@@ -44,7 +44,7 @@ const ROAD_INSET_M := 1.2
 const NEAR_WINDOW_M := 1200.0
 const NEAR_FADE_M := 60.0
 const NEAR_TEXELS: Array[int] = [0, 2048, 4096, 4096]
-const NEAR_TEXELS_MOBILE := 2048
+const NEAR_TEXELS_MOBILE := 1024
 ## Native GroundKernels (native/, tools/build_native.sh) when loaded.
 static var _native := ClassDB.class_exists("GroundKernels")
 ## Metres at which the full photo starts / finishes taking over.
@@ -91,11 +91,19 @@ const ARID_VEG_HI := 0.24
 ## shader lays its blocks instead of flagstones (surveyed pavements).
 const PAVED := {"urban": 1.0, "building": 1.0, "path": 0.3, "sett": 1.0}
 
-## GroundShader's code with its splices in.
-static func shader_code() -> String:
-	return GroundShader.CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
+## GroundShader's code with its splices in. Mobile gets a compile-time
+## fast path (Lambert diffuse, top-2 layer blend, vertex cloud shadows,
+## linear mipmaps on normal array).
+static func shader_code(mobile: bool = false) -> String:
+	var code := GroundShader.CODE.replace("// @SNOW", ClimateModel.SNOW_GLSL) \
 		.replace("// @TERRAIN", TerrainGlsl.CODE).replace("// @PAVING", PavingGlsl.CODE) \
 		.replace("// @GLOW", StreetGlow.GLSL).replace("// @HEIGHT_FOG", WeatherGlsl.HEIGHT_FOG_GLSL)
+	if mobile:
+		code = code.replace("shader_type spatial;", "shader_type spatial;\n#define MOBILE_SHADER") \
+			.replace("diffuse_burley", "diffuse_lambert") \
+			.replace("uniform sampler2DArray det_nor : filter_linear_mipmap_anisotropic",
+				"uniform sampler2DArray det_nor : filter_linear_mipmap")
+	return code
 
 ## The shared ground material for one built place. `photo` is the
 ## satellite mosaic (vertex UV = TerrainBuilder.satellite_uv) or, with
@@ -105,7 +113,8 @@ static func shader_code() -> String:
 ## map when the caller already has it (GroundTruth.surface), else built here.
 static func build(data: LocationData, photo: Texture2D, photo_rect: Rect2,
 		has_sat: bool, cmap: Image = null) -> ShaderMaterial:
-	var sh := SharedShader.of(shader_code())
+	var is_mobile := not RenderQuality.is_forward_plus()
+	var sh := SharedShader.of(shader_code(is_mobile))
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	var m2u := WorldScale.metres_to_units()
@@ -172,7 +181,6 @@ static func build(data: LocationData, photo: Texture2D, photo_rect: Rect2,
 	# Photographic layers (TerrainTextures.LAYERS) and the tier's cost.
 	TerrainGlsl.bind(m, data.quality_preset)
 	DemRelief.bind(m, data)
-	var is_mobile := not RenderQuality.is_forward_plus()
 	m.set_shader_parameter("ground_quality", mini(RenderSettings.clamp_preset(data.quality_preset), 1) if is_mobile else RenderSettings.clamp_preset(data.quality_preset))
 	m.set_shader_parameter("mobile_lite", 1.0 if is_mobile else 0.0)
 	m.set_shader_parameter("micro_detail", 1.0 if micro_detail(data.quality_preset) else 0.0)

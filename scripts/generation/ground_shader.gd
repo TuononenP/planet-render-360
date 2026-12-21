@@ -81,6 +81,9 @@ varying vec3 wpos;
 varying vec3 wnrm;
 varying float water_level;
 varying float bank_paving;
+#ifdef MOBILE_SHADER
+varying float v_cloud_sh;
+#endif
 
 void vertex() {
 	wpos = VERTEX;
@@ -89,6 +92,9 @@ void vertex() {
 	bank_paving = UV2.y;
 	TANGENT = normalize(vec3(1.0, 0.0, 0.0) - NORMAL * NORMAL.x);
 	BINORMAL = normalize(cross(TANGENT, NORMAL));
+#ifdef MOBILE_SHADER
+	v_cloud_sh = t_cloud_shadow(wpos * u2m);
+#endif
 }
 
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -220,10 +226,19 @@ void fragment() {
 			// Grass beside anything hard is trodden to bare earth, in
 			// patches: a kerb, a path or a wall looks for it within about a metre.
 			float lawn = W0.y;
-			if (lawn > 0.3 && dist_m < (mobile_lite > 0.5 ? 100.0 : 350.0)) {
+			if (lawn > 0.3 && dist_m < (mobile_lite > 0.5 ? 80.0 : 350.0)) {
 				float texel_m = 2.0 * near_rect.z * u2m / near_n;
 				ivec2 cc0 = ivec2(floor(nuv + 0.5));
 				float hard = 0.0;
+#ifdef MOBILE_SHADER
+				float rad_m = 0.85 / texel_m;
+				ivec2 offs[4] = ivec2[4](ivec2(int(round(rad_m)), 0), ivec2(-int(round(rad_m)), 0),
+					ivec2(0, int(round(rad_m))), ivec2(0, -int(round(rad_m))));
+				for (int k = 0; k < 4; k++) {
+					int nid = int(texelFetch(near_class, clamp(cc0 + offs[k], ivec2(0), nmax), 0).r * 255.0 + 0.5);
+					hard += (nid == 1 || nid == 2 || nid == 3 || nid == 16 || nid == 18) ? 2.0 : 0.0;
+				}
+#else
 				for (int k = 0; k < 8; k++) {
 					float ang = float(k) * 0.7853982;
 					float rad = (k % 2 == 0 ? 0.55 : 1.15) / texel_m;
@@ -231,6 +246,7 @@ void fragment() {
 					int nid = int(texelFetch(near_class, clamp(cc0 + o, ivec2(0), nmax), 0).r * 255.0 + 0.5);
 					hard += (nid == 1 || nid == 2 || nid == 3 || nid == 16 || nid == 18) ? 1.0 : 0.0;
 				}
+#endif
 				float worn = clamp(hard / 3.0, 0.0, 1.0)
 					* smoothstep(0.3, 0.7, t_noise(g * 1.1) * 0.7 + t_noise(g * 4.3 + 9.0) * 0.3)
 					* (1.0 - smoothstep(150.0, 350.0, dist_m)) * nw * 0.85;
@@ -376,6 +392,38 @@ void fragment() {
 	float wt = 0.0;
 	int main_layer = -1;
 	float main_w = 0.0;
+#ifdef MOBILE_SHADER
+	// Mobile TBDR: blend only the top-2 weighted layers (<=4 Texture2DArray fetches vs up to 16).
+	int top1 = -1;
+	float w1_m = 0.0;
+	for (int i = 0; i < 8; i++) {
+		if (w[i] > main_w) {
+			w1_m = main_w;
+			top1 = main_layer;
+			main_w = w[i];
+			main_layer = i;
+		} else if (w[i] > w1_m) {
+			w1_m = w[i];
+			top1 = i;
+		}
+	}
+	if (main_layer >= 0 && main_w >= 0.02) {
+		vec4 a;
+		vec4 n;
+		det_sample(main_layer, g, dg, false, a, n);
+		det += main_w * a.rgb / det_mean[main_layer];
+		nm += main_w * n;
+		wt += main_w;
+	}
+	if (top1 >= 0 && w1_m >= 0.05) {
+		vec4 a;
+		vec4 n;
+		det_sample(top1, g, dg, false, a, n);
+		det += w1_m * a.rgb / det_mean[top1];
+		nm += w1_m * n;
+		wt += w1_m;
+	}
+#else
 	for (int i = 0; i < 8; i++) {
 		if (w[i] < 0.02) {
 			continue;
@@ -396,6 +444,7 @@ void fragment() {
 		nm += w[i] * n;
 		wt += w[i];
 	}
+#endif
 	det = clamp(det / max(wt, 1e-3), vec3(0.3), vec3(2.0));
 	nm /= max(wt, 1e-3);
 	det = mix(det, vec3(1.0), 0.5 * calm_rock * clamp(steep + rocky, 0.0, 1.0));
@@ -437,8 +486,15 @@ void fragment() {
 	// distance like the near detail. Ambient mostly (AO), a little on
 	// the sun term — the shadow map draws the rest.
 	float occ = 0.0;
-	if (wf < 0.99 && (mobile_lite < 0.5 || dist_m < 300.0)) {
+	if (wf < 0.99 && (mobile_lite < 0.5 || dist_m < 180.0)) {
 		ivec2 cc = ivec2(floor(cuv + 0.5));
+#ifdef MOBILE_SHADER
+		ivec2 co[4] = ivec2[4](ivec2(2, 0), ivec2(-2, 0), ivec2(0, 2), ivec2(0, -2));
+		for (int k = 0; k < 4; k++) {
+			int nid = int(texelFetch(class_map, clamp(cc + co[k], ivec2(0), cmax), 0).r * 255.0 + 0.5);
+			occ += nid == 1 ? 2.0 : 0.0;
+		}
+#else
 		for (int k = 0; k < 8; k++) {
 			float ang = float(k) * 0.7853982;
 			float rad = (k % 2 == 0) ? 2.0 : 1.4;
@@ -446,6 +502,7 @@ void fragment() {
 			int nid = int(texelFetch(class_map, clamp(cc + o, ivec2(0), cmax), 0).r * 255.0 + 0.5);
 			occ += nid == 1 ? 1.0 : 0.0;
 		}
+#endif
 	}
 	float contact = 1.0 - 0.45 * (occ / 8.0) * (1.0 - wf);
 	// Bare ground is never brighter than light dry soil or old paving
@@ -458,9 +515,13 @@ void fragment() {
 	// hand-off so near and far carry the same line (ClimateModel); it
 	// slides off cliffs (relief normal) and takes its own texture.
 	float pixel_m = max(length(dg.xy), length(dg.zw));
-	float sc = snow_cover(wpos, nw.y);
-	// The lip where a patch ends (derivatives: before any branch).
-	vec3 lip = snow_edge(sc, wpos, 0.06) * (1.0 - smoothstep(40.0, 160.0, dist_m));
+	float sc = 0.0;
+	vec3 lip = vec3(0.0);
+	if (climate_snow_on > 0.001) {
+		sc = snow_cover(wpos, nw.y);
+		// The lip where a patch ends (derivatives: uniform-coherent branch).
+		lip = snow_edge(sc, wpos, 0.06) * (1.0 - smoothstep(40.0, 160.0, dist_m));
+	}
 	vec4 sa = vec4(0.0);
 	vec4 sn = vec4(0.5, 0.5, 1.0, 0.7);
 	float glint = 0.0;
@@ -508,18 +569,26 @@ void fragment() {
 	}
 	// Live rain: wet ground darkens and turns glossy (not under snow).
 	float wet = climate_wetness * (1.0 - sc);
-	alb *= mix(1.0, 0.76, wet);
-	// Water in the low spots of flat paving (squares, pavements), as on
-	// the roads (RoadSurface): small, scattered and ringed by damp.
-	vec2 mask = puddle_mask(puddle_low(g, pixel_m)) * wet * pave * (1.0 - steep) * (1.0 - wf);
-	float puddle = mask.x;
-	alb = puddle_albedo(alb, mask);
+	vec2 mask = vec2(0.0);
+	float puddle = 0.0;
 	vec2 ripple = vec2(0.0);
-	if (puddle > 0.01) {
-		ripple = rain_ripples(g, TIME, pixel_m) * 0.25;
+	if (wet > 0.001) {
+		alb *= mix(1.0, 0.76, wet);
+		// Water in the low spots of flat paving (squares, pavements), as on
+		// the roads (RoadSurface): small, scattered and ringed by damp.
+		mask = puddle_mask(puddle_low(g, pixel_m)) * wet * pave * (1.0 - steep) * (1.0 - wf);
+		puddle = mask.x;
+		alb = puddle_albedo(alb, mask);
+		if (puddle > 0.01 && mobile_lite < 0.5) {
+			ripple = rain_ripples(g, TIME, pixel_m) * 0.25;
+		}
 	}
 	// Drifting cloud shadows across sunlit near and mid ground.
+#ifdef MOBILE_SHADER
+	float csh = v_cloud_sh * smoothstep(0.0, 0.35, dot(nw, cloud_sun_dir));
+#else
 	float csh = t_cloud_shadow(pm) * smoothstep(0.0, 0.35, dot(nw, cloud_sun_dir));
+#endif
 	alb *= 1.0 - 0.28 * csh;
 	ALBEDO = value_clamp(alb);
 	// Lighting normal: relief-bent world normal into view space.
