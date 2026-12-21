@@ -71,6 +71,14 @@ trap - EXIT INT TERM
 
 APP="$(find ../build/macos -maxdepth 1 -name '*.app' | head -1)"
 [ -n "$APP" ] || { echo "::error::No .app exported to ../build/macos"; exit 1; }
+# Godot's macOS export writes LSMinimumSystemVersionByArchitecture without
+# LSMinimumSystemVersion; App Store Connect rejects the .pkg (90983, 90264)
+# unless LSMinimumSystemVersion is present and matches productbuild's
+# Distribution <os-version min="..."/>.
+MIN_MACOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersionByArchitecture:arm64' "$APP/Contents/Info.plist" 2>/dev/null || echo 13.0)"
+MIN_MACOS="$(echo "$MIN_MACOS" | sed 's/\.00$/.0/')"
+/usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$APP/Contents/Info.plist" 2>/dev/null \
+	|| /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string $MIN_MACOS" "$APP/Contents/Info.plist"
 cp "$MAS_PROFILE" "$APP/Contents/embedded.provisionprofile"
 codesign --force --sign "$MAS_IDENTITY" --entitlements "$ENTITLEMENTS" "$APP"
 rm -f "$ENTITLEMENTS" "$GODOT_ENTITLEMENTS"
