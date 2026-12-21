@@ -103,7 +103,7 @@ static func _build(size: int) -> Dictionary:
 			img.compress(Image.COMPRESS_S3TC)
 		for img in nor:
 			img.compress(Image.COMPRESS_S3TC)
-	elif OS.has_feature("mobile") and size >= 1024:
+	elif OS.has_feature("mobile") and size >= 512:
 		for img in alb:
 			_try_compress_mobile(img)
 		for img in nor:

@@ -220,20 +220,41 @@ static func _remap_roughness(img: Image, lo: float, hi: float) -> void:
 ## linearised image decoded it twice (dark, over-contrasted roofs and
 ## near-black asphalt). The cached Image stays linear and mip-free for
 ## the CPU composers and the GroundMaterial shader (raw samplers).
+## True when `_set_image` procedurally mutates this (set, map) pair.
+static func _is_mutated(set_name: String, map_name: String) -> bool:
+	if map_name == "diff":
+		return set_name in ["terracotta", "sheet_metal", "membrane", "roof_concrete"]
+	if map_name == "nor":
+		return set_name in ["membrane", "roof_concrete"]
+	if map_name == "rough":
+		return set_name in ["slate", "sheet_metal", "copper"]
+	return false
+
 static func _set_tex(set_name: String, map_name: String, hi_res: bool = MaterialLibrary.hi_res) -> Texture2D:
-	var key := "t:" + set_name + ":" + map_name + (":2k" if map_path(set_name, map_name, hi_res).contains("/2k/") else "")
+	var path := map_path(set_name, map_name, hi_res)
+	var key := "t:" + set_name + ":" + map_name + (":2k" if path.contains("/2k/") else "")
 	_mutex.lock()
 	if MaterialLibrary._set_texs.has(key):
 		var cached_t: Texture2D = MaterialLibrary._set_texs[key] as Texture2D
 		_mutex.unlock()
 		return cached_t
 	_mutex.unlock()
+	var mobile := OS.has_feature("mobile") or not RenderQuality.is_forward_plus()
+	if mobile and not _is_mutated(set_name, map_name) and ResourceLoader.exists(path):
+		var direct := ResourceLoader.load(path) as Texture2D
+		if direct != null:
+			_mutex.lock()
+			MaterialLibrary._set_texs[key] = direct
+			_mutex.unlock()
+			return direct
 	var t := SharedTexture.keep("pbr_" + key.substr(2).replace(":", "_"), func() -> Texture2D:
 		var img := (_set_image(set_name, map_name, hi_res) as Image).duplicate() as Image
 		if map_name == "diff":
 			img.linear_to_srgb()
 		if not img.has_mipmaps():
 			img.generate_mipmaps()
+		if mobile:
+			TerrainTextures._try_compress_mobile(img)
 		return ImageTexture.create_from_image(img))
 	_mutex.lock()
 	MaterialLibrary._set_texs[key] = t
