@@ -26,7 +26,14 @@ signal failed(reason: String)
 ## mosaic. Restarts from 0 when a lower-zoom fallback mosaic begins.
 signal tile_progress(done: int, total: int)
 
+const PROVIDER_ESRI := "esri"
+const PROVIDER_EOX := "eox_s2_2025"
+const PROVIDER_NASA := "nasa_bluemarble"
 const URL_TEMPLATE := "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d"  # z/y/x
+const EOX_URL_TEMPLATE := "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/%d/%d/%d.jpg"  # z/y/x
+const NASA_URL_TEMPLATE := "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/%d/%d/%d.jpeg"  # z/y/x
+const EOX_MAX_ZOOM := 14
+const NASA_MAX_ZOOM := 8
 const USER_AGENT := Brand.USER_AGENT
 const CACHE_DIR := "user://cache"
 const TILE_PX := 256
@@ -83,6 +90,7 @@ var _tiles: Array[Vector2i] = []
 var _remaining := 0
 var _zoom := 16
 var _span := 3
+var _provider := PROVIDER_ESRI
 var _requested_zoom := 16
 var _requested_span := 3
 var _pending_lat := 0.0
@@ -125,6 +133,42 @@ func _ready() -> void:
 static func url_template() -> String:
 	return RemoteConfig.value("satellite_url_template", URL_TEMPLATE)
 
+static func url_for(provider: String, zoom: int, x: int, y: int) -> String:
+	match provider:
+		PROVIDER_EOX:
+			return EOX_URL_TEMPLATE % [zoom, y, x]
+		PROVIDER_NASA:
+			return NASA_URL_TEMPLATE % [zoom, y, x]
+		_:
+			return url_template() % [zoom, y, x]
+
+static func max_zoom_for(provider: String) -> int:
+	match provider:
+		PROVIDER_EOX:
+			return EOX_MAX_ZOOM
+		PROVIDER_NASA:
+			return NASA_MAX_ZOOM
+		_:
+			return 18
+
+static func fallback_provider_for(provider: String) -> String:
+	match provider:
+		PROVIDER_ESRI:
+			return PROVIDER_EOX
+		PROVIDER_EOX:
+			return PROVIDER_NASA
+		_:
+			return ""
+
+## Odd tile span (≥ 3) at `to_zoom` covering at least the same ground as
+## `from_span` tiles at `from_zoom`.
+static func span_for_zoom(from_zoom: int, from_span: int, to_zoom: int) -> int:
+	var scale := pow(2.0, float(to_zoom - from_zoom))
+	var s := int(ceil(float(from_span) * scale))
+	if s % 2 == 0:
+		s += 1
+	return maxi(s, 3)
+
 ## Web-mercator metres per pixel at a latitude/zoom (z16 ≈ 2.39 m/px at
 ## the equator, ≈ 1.57 at Paris; z17 halves that, z18 quarters it).
 static func metres_per_px(lat: float, zoom: int) -> float:
@@ -159,12 +203,16 @@ static func fallback_for(zoom: int, span: int) -> Vector2i:
 ## False for a fetch-only run (the streamer warming caches): the mosaic's
 ## GPU texture, made on the main thread, would only be thrown away.
 var textures := true
+## False to fail immediately when the requested Esri zoom is incomplete
+## (e.g. InnerImagery, which discards anything below z18).
+var allow_fallback := true
 
 func fetch(lat: float, lon: float, zoom: int = 16, span: int = 3) -> void:
 	_pending_lat = lat
 	_pending_lon = lon
 	_requested_zoom = zoom
 	_requested_span = span
+	_provider = PROVIDER_ESRI
 	satellite_source = {}
 	_start_mosaic(zoom, span)
 
@@ -279,7 +327,7 @@ func pending_tile_count() -> int:
 	return _tiles.size()
 
 func _cache_path(t: Vector2i) -> String:
-	return CacheStore.sat_path(_zoom, t.x, t.y)
+	return CacheStore.sat_provider_path(_provider, _zoom, t.x, t.y)
 
 static func _looks_like_jpeg(body: PackedByteArray) -> bool:
 	return body.size() >= 4 and body[0] == 0xFF and body[1] == 0xD8
@@ -309,17 +357,21 @@ func _load_tile(t: Vector2i, gen: int, attempt: int = 0) -> void:
 	var done := func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 		http.set_meta("busy", false)
 		_pump_queue.call_deferred()
+		var not_jpeg := false
 		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and not body.is_empty():
-			if not textures:
-				if _looks_like_jpeg(body):
-					var f := FileAccess.open(path, FileAccess.WRITE)
-					if f != null:
-						f.store_buffer(body)
-						f.close()
-						CacheStore.note_written(path)
-					if gen == _generation:
-						_tile_done(t, null, true)
-					return
+			if not _looks_like_jpeg(body):
+				# Some sources (e.g. EOX over open ocean) answer HTTP 200 with
+				# a tiny black PNG placeholder instead of a JPEG.
+				not_jpeg = true
+			elif not textures:
+				var f := FileAccess.open(path, FileAccess.WRITE)
+				if f != null:
+					f.store_buffer(body)
+					f.close()
+					CacheStore.note_written(path)
+				if gen == _generation:
+					_tile_done(t, null, true)
+				return
 			else:
 				var img := Image.new()
 				if img.load_jpg_from_buffer(body) == OK:
@@ -335,14 +387,14 @@ func _load_tile(t: Vector2i, gen: int, attempt: int = 0) -> void:
 		var missing := result == HTTPRequest.RESULT_SUCCESS and code == 404
 		if missing:
 			CacheStore.note_absent(path)
-		if attempt < 1 and not missing:
+		if attempt < 1 and not missing and not not_jpeg:
 			# One retry: a single transient blip must not fail a
 			# 169-tile Ultra mosaic (or force a full lower-zoom refetch).
 			get_tree().create_timer(0.5).timeout.connect(func() -> void: _load_tile(t, gen, attempt + 1))
 		elif gen == _generation:
 			_tile_done(t, null)
 	http.request_completed.connect(done, CONNECT_ONE_SHOT)
-	var url := url_template() % [_zoom, t.y, t.x]
+	var url := url_for(_provider, _zoom, t.x, t.y)
 	var err := http.request(url, ["User-Agent: %s" % USER_AGENT])
 	if err != OK:
 		http.request_completed.disconnect(done)
@@ -387,11 +439,20 @@ func _tile_done(t: Vector2i, img: Image, warm_ok := false) -> void:
 
 func _stitch() -> void:
 	if _images.size() < _tiles.size():
-		var next := fallback_for(_zoom, _span)
-		if next.x > 0:
-			print("Satellite z%d mosaic incomplete (%d/%d tiles), falling back to z%d" % [
-				_zoom, _images.size(), _tiles.size(), next.x])
-			_start_mosaic(next.x, next.y)
+		if allow_fallback and _provider == PROVIDER_ESRI:
+			var next := fallback_for(_zoom, _span)
+			if next.x > 0:
+				print("Satellite z%d mosaic incomplete (%d/%d tiles), falling back to z%d" % [
+					_zoom, _images.size(), _tiles.size(), next.x])
+				_start_mosaic(next.x, next.y)
+				return
+			# Esri exhausted: fall back to EOX Sentinel-2 Cloudless 2025 (z14).
+			var eox_zoom := mini(_zoom, EOX_MAX_ZOOM)
+			var eox_span := span_for_zoom(_zoom, _span, eox_zoom)
+			print("Satellite %s z%d incomplete (%d/%d tiles), falling back to %s z%d" % [
+				_provider, _zoom, _images.size(), _tiles.size(), PROVIDER_EOX, eox_zoom])
+			_provider = PROVIDER_EOX
+			_start_mosaic(eox_zoom, eox_span)
 			return
 		failed.emit("Satellite imagery unavailable")
 		return
@@ -401,6 +462,7 @@ func _stitch() -> void:
 		satellite_source = {
 			"zoom": _requested_zoom, "span": _requested_span, "tile_count": _tiles.size(),
 			"metres_per_px": metres_per_px(_pending_lat, _zoom), "source_zoom": _zoom, "source_span": _span,
+			"provider": _provider,
 		}
 		succeeded.emit(null, null, origin, _zoom)
 		return
@@ -439,5 +501,6 @@ func _stitched(gen: int, mosaic: Image) -> void:
 		"metres_per_px": metres_per_px(_pending_lat, _zoom),
 		"source_zoom": _zoom,
 		"source_span": _span,
+		"provider": _provider,
 	}
 	succeeded.emit(ImageTexture.create_from_image(mosaic) if textures else null, mosaic, origin, _zoom)

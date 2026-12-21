@@ -17,6 +17,8 @@ const SOURCES := [
 	["Trees, Helsinki", "© City of Helsinki, tree register · CC BY 4.0", "https://hri.fi/data/en/dataset/helsingin-kaupungin-puurekisteri"],
 	["Street areas, Helsinki", "© City of Helsinki, register of public areas · CC BY 4.0", "https://hri.fi/data/en/dataset/helsingin-kaupungin-yleisten-alueiden-rekisteri"],
 	["Imagery", "Esri, Vantor, Earthstar Geographics", "https://www.esri.com/en-us/legal/terms/web-site-service"],
+	["Imagery fallback", "EOxCloudless (EOX IT Services GmbH), Copernicus Sentinel data 2025 · CC BY-NC-SA 4.0", "https://cloudless.eox.at/"],
+	["Far imagery fallback", "NASA Blue Marble (GIBS) · Public domain", "https://nasa-gibs.github.io/gibs-api-docs/"],
 	["Imagery, Helsinki region", "© HSY, orthophoto 2023 · CC BY 4.0", "https://hri.fi/data/en/dataset/paakaupunkiseudun-ortoilmakuvat"],
 	["Imagery, Turku", "© City of Turku, orthophoto 2025 · CC BY 4.0", "https://www.turku.fi/avoindata"],
 	["Land cover", "© ESA WorldCover project 2021 · contains modified Copernicus Sentinel data processed by the ESA WorldCover consortium · CC BY 4.0", "https://esa-worldcover.org/"],

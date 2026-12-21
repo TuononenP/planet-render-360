@@ -101,6 +101,15 @@ static func dem_path(z: int, x: int, y: int) -> String:
 static func sat_path(z: int, x: int, y: int) -> String:
 	return "%s/sat_v%d_%d_%d_%d.jpg" % [base_dir(), DATA_VERSION, z, x, y]
 
+static func sat_provider_path(provider: String, z: int, x: int, y: int) -> String:
+	match provider:
+		"eox_s2_2025":
+			return "%s/sat_eox_v%d_%d_%d_%d.jpg" % [base_dir(), DATA_VERSION, z, x, y]
+		"nasa_bluemarble":
+			return "%s/sat_gibs_v%d_%d_%d_%d.jpg" % [base_dir(), DATA_VERSION, z, x, y]
+		_:
+			return sat_path(z, x, y)
+
 static func osm_path(lat: float, lon: float, radius_m: int) -> String:
 	return "%s/osm_v%d_%d_%d_r%d_q%d.json" % [base_dir(), DATA_VERSION,
 		quant(lat), quant(lon), radius_m, OsmQuery.QUERY_VERSION]
@@ -190,6 +199,7 @@ static func is_v2_name(file_name: String) -> bool:
 	var base := file_name.get_file()
 	var tag := "_v%d_" % DATA_VERSION
 	return base.begins_with("dem" + tag) or base.begins_with("sat" + tag) \
+		or base.begins_with("sat_eox" + tag) or base.begins_with("sat_gibs" + tag) \
 		or base.begins_with("osm" + tag) or base.begins_with("climate" + tag) \
 		or base.begins_with("landcover_v%d_" % LANDCOVER_VERSION) \
 		or base.begins_with("canopy_v%d_" % LANDCOVER_VERSION)

@@ -93,12 +93,13 @@ static func _lru_put(cache: Dictionary, order: Array[String], key: String, val: 
 static func _dem_key(zoom: int, rect: Rect2i) -> String:
 	return "%d:%d:%d:%d:%d" % [zoom, rect.position.x, rect.position.y, rect.size.x, rect.size.y]
 
-static func _tiles_key(zoom: int, tiles: Array[Vector2i]) -> String:
+static func _tiles_key(zoom: int, tiles: Array[Vector2i], provider: String = "") -> String:
 	if tiles.is_empty():
 		return ""
 	var first := tiles[0]
 	var last := tiles[tiles.size() - 1]
-	return "%d:%d:%d:%d:%d" % [zoom, first.x, first.y, last.x, last.y]
+	var base := "%d:%d:%d:%d:%d" % [zoom, first.x, first.y, last.x, last.y]
+	return "%s:%s" % [provider, base] if provider != "" else base
 
 ## False for a fetch-only run (the streamer warming caches): the drapes'
 ## GPU textures, made on the main thread, would only be thrown away.
@@ -117,6 +118,7 @@ var _remaining := 0
 var _busy := false
 var _with_drapes := true
 var _lat := 0.0
+var _lon := 0.0
 var _t0 := 0
 var _cached := 0
 var _failed := 0
@@ -198,6 +200,7 @@ func fetch(lat: float, lon: float, with_drapes: bool = true) -> void:
 	_busy = true
 	_with_drapes = with_drapes
 	_lat = lat
+	_lon = lon
 	_t0 = Time.get_ticks_msec()
 	_cached = 0
 	_failed = 0
@@ -273,34 +276,37 @@ func _water_done() -> void:
 	if _remaining <= 0:
 		_finish()
 
-func _add_layer(kind: String, zoom: int, lat: float, lon: float, reach_m: float) -> void:
+func _add_layer(kind: String, zoom: int, lat: float, lon: float, reach_m: float,
+		provider: String = SatelliteFetcher.PROVIDER_ESRI) -> void:
 	var rect := window_px(lat, lon, zoom, reach_m)
 	var tiles := window_tiles(rect)
-	var key := _dem_key(zoom, rect) if kind == "dem" else _tiles_key(zoom, tiles)
+	var key := _dem_key(zoom, rect) if kind == "dem" else _tiles_key(zoom, tiles, provider)
 	if textures and not offline_mode:
 		var hit := _lru_get(_dem_cache, _dem_order, key) if kind == "dem" \
 			else _lru_get(_drape_cache, _drape_order, key)
 		if not hit.is_empty() and (kind == "dem" or hit.get("texture") != null):
 			_layers.append({"kind": kind, "zoom": zoom, "rect": rect, "tiles": tiles,
-				"images": {}, "reach_m": reach_m, "cache_key": key, "cached_result": hit})
+				"images": {}, "reach_m": reach_m, "cache_key": key, "provider": provider, "cached_result": hit})
 			return
 	_layers.append({"kind": kind, "zoom": zoom, "rect": rect, "tiles": tiles,
-		"images": {}, "reach_m": reach_m, "cache_key": key})
+		"images": {}, "reach_m": reach_m, "cache_key": key, "provider": provider})
 	for t in tiles:
 		_queue.append({"layer": _layers.size() - 1, "kind": kind, "zoom": zoom,
-			"tile": t, "attempt": 0})
+			"tile": t, "attempt": 0, "provider": provider})
 
 func _path(job: Dictionary) -> String:
 	var t: Vector2i = job["tile"]
 	if job["kind"] == "dem":
 		return CacheStore.dem_path(job["zoom"], t.x, t.y)
-	return CacheStore.sat_path(job["zoom"], t.x, t.y)
+	return CacheStore.sat_provider_path(str(job.get("provider", SatelliteFetcher.PROVIDER_ESRI)),
+		job["zoom"], t.x, t.y)
 
 func _url(job: Dictionary) -> String:
 	var t: Vector2i = job["tile"]
 	if job["kind"] == "dem":
 		return DemFetcher.URL_TEMPLATE % [job["zoom"], t.x, t.y]
-	return SatelliteFetcher.url_template() % [job["zoom"], t.y, t.x]
+	return SatelliteFetcher.url_for(str(job.get("provider", SatelliteFetcher.PROVIDER_ESRI)),
+		job["zoom"], t.x, t.y)
 
 func _load(job: Dictionary) -> void:
 	var path := _path(job)
@@ -320,19 +326,24 @@ func _load(job: Dictionary) -> void:
 		return
 	var cb := func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 		http.set_meta("busy", false)
+		var not_jpeg := false
 		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and not body.is_empty():
-			var img := Image.new()
-			var err := img.load_png_from_buffer(body) if job["kind"] == "dem" \
-				else img.load_jpg_from_buffer(body)
-			if err == OK:
-				var f := FileAccess.open(path, FileAccess.WRITE)
-				if f != null:
-					f.store_buffer(body)
-					f.close()
-					CacheStore.note_written(path)
-				_done(job, img)
-				return
-		if int(job["attempt"]) < 1:
+			if job["kind"] == "sat" and not SatelliteFetcher._looks_like_jpeg(body):
+				# Skip retry on non-JPEG placeholders (e.g. EOX open-ocean PNG).
+				not_jpeg = true
+			else:
+				var img := Image.new()
+				var err := img.load_png_from_buffer(body) if job["kind"] == "dem" \
+					else img.load_jpg_from_buffer(body)
+				if err == OK:
+					var f := FileAccess.open(path, FileAccess.WRITE)
+					if f != null:
+						f.store_buffer(body)
+						f.close()
+						CacheStore.note_written(path)
+					_done(job, img)
+					return
+		if int(job["attempt"]) < 1 and not not_jpeg:
 			job["attempt"] = 1
 			get_tree().create_timer(0.5).timeout.connect(func() -> void: _load(job))
 		else:
@@ -365,6 +376,8 @@ func _done(job: Dictionary, img: Variant) -> void:
 ## a worker thread (seconds of per-pixel work that froze frames while
 ## the camera moved); only the textures are made here.
 func _finish() -> void:
+	if _retry_drape_fallbacks():
+		return
 	var fetch_ms := Time.get_ticks_msec() - _t0
 	if not textures:
 		_water_bodies = {}
@@ -437,6 +450,49 @@ func _finish() -> void:
 	_busy = false
 	finished.emit(out["rings"], out["drapes"])
 
+## Advances any incomplete drape layer to its next fallback provider
+## (esri → eox_s2_2025 z≤14 → nasa_bluemarble z≤8). Returns true when
+## new fallback jobs were queued and _finish() will be called again.
+func _retry_drape_fallbacks() -> bool:
+	var jobs: Array = []
+	for i in _layers.size():
+		var l: Dictionary = _layers[i]
+		if l["kind"] != "sat" or l.has("cached_result"):
+			continue
+		if (l["images"] as Dictionary).size() >= (l["tiles"] as Array).size():
+			continue
+		var cur_provider := str(l.get("provider", SatelliteFetcher.PROVIDER_ESRI))
+		var next_provider := SatelliteFetcher.fallback_provider_for(cur_provider)
+		if next_provider == "":
+			continue
+		var next_zoom := mini(int(l["zoom"]), SatelliteFetcher.max_zoom_for(next_provider))
+		var reach_m := float(l["reach_m"])
+		var rect := window_px(_lat, _lon, next_zoom, reach_m)
+		var tiles := window_tiles(rect)
+		var key := _tiles_key(next_zoom, tiles, next_provider)
+		print("Far-field sat %s z%d incomplete (%d/%d tiles): falling back to %s z%d" % [
+			cur_provider, l["zoom"], (l["images"] as Dictionary).size(), (l["tiles"] as Array).size(),
+			next_provider, next_zoom])
+		if textures and not offline_mode:
+			var hit := _lru_get(_drape_cache, _drape_order, key)
+			if not hit.is_empty() and hit.get("texture") != null:
+				_layers[i] = {"kind": "sat", "zoom": next_zoom, "rect": rect, "tiles": tiles,
+					"images": {}, "reach_m": reach_m, "cache_key": key, "provider": next_provider,
+					"cached_result": hit}
+				continue
+		_layers[i] = {"kind": "sat", "zoom": next_zoom, "rect": rect, "tiles": tiles,
+			"images": {}, "reach_m": reach_m, "cache_key": key, "provider": next_provider}
+		for t in tiles:
+			jobs.append({"layer": i, "kind": "sat", "zoom": next_zoom,
+				"tile": t, "attempt": 0, "provider": next_provider})
+	if jobs.is_empty():
+		return false
+	_repairing = false
+	_remaining = jobs.size()
+	for job in jobs:
+		_load(job)
+	return true
+
 ## Cached tiles that would not decode (truncated, damaged): dropped from
 ## the cache and fetched again, as a failed cache read always was; then
 ## the windows are assembled again.
@@ -449,7 +505,7 @@ func _repair(bad: Array) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(str(b[2])))
 		_cached -= 1
 		_load({"layer": int(b[0]), "kind": layer["kind"], "zoom": layer["zoom"],
-			"tile": b[1], "attempt": 0})
+			"tile": b[1], "attempt": 0, "provider": layer.get("provider", SatelliteFetcher.PROVIDER_ESRI)})
 
 ## Worker-thread half of _finish: fills `out` with rings, drapes (no
 ## texture yet) and the water mask.
@@ -612,4 +668,5 @@ static func _assemble_drape(layer: Dictionary) -> Dictionary:
 	return {"zoom": layer["zoom"], "origin_px": Vector2(first * TILE_PX),
 		"size_px": Vector2i(nx * TILE_PX, ny * TILE_PX),
 		"texture": null, "image": img,  # the texture is made on the main thread
-		"reach_m": layer["reach_m"]}
+		"reach_m": layer["reach_m"],
+		"provider": str(layer.get("provider", SatelliteFetcher.PROVIDER_ESRI))}

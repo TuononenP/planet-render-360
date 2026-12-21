@@ -26,6 +26,7 @@ var _thumb: Image
 
 func _ready() -> void:
 	_esri = SatelliteFetcher.new()
+	_esri.allow_fallback = false
 	add_child(_esri)
 	_esri.succeeded.connect(func(tex: Texture2D, _img: Image, o: Vector2, zoom: int) -> void:
 		# A lower-zoom fallback adds nothing over the main mosaic.

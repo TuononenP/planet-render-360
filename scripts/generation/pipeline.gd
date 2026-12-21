@@ -47,6 +47,33 @@ var _ground_model_national := ""
 ## landed (arrival order must not reorder the attribution).
 var _credits := {}
 const IMAGERY_CREDIT := "Imagery: Esri, Vantor, Earthstar Geographics"
+const EOX_IMAGERY_CREDIT := "Imagery: EOxCloudless (EOX IT Services GmbH), Copernicus Sentinel data 2025"
+const NASA_IMAGERY_CREDIT := "Imagery: NASA Blue Marble (GIBS)"
+
+static func imagery_credit_for(data: LocationData) -> String:
+	var providers: Array[String] = []
+	if data.satellite_texture != null:
+		var p := str(data.satellite_source.get("provider", SatelliteFetcher.PROVIDER_ESRI))
+		if not providers.has(p):
+			providers.append(p)
+	for drape in data.far_drapes:
+		if drape is Dictionary:
+			var dp := str((drape as Dictionary).get("provider", SatelliteFetcher.PROVIDER_ESRI))
+			if not providers.has(dp):
+				providers.append(dp)
+	var parts: Array[String] = []
+	for p in providers:
+		match p:
+			SatelliteFetcher.PROVIDER_EOX:
+				parts.append(EOX_IMAGERY_CREDIT)
+			SatelliteFetcher.PROVIDER_NASA:
+				parts.append(NASA_IMAGERY_CREDIT)
+			_:
+				parts.append(IMAGERY_CREDIT)
+	var ortho := OrthoSource.credit(str(data.satellite_inner_source.get("src", "")))
+	if ortho != "":
+		parts.append(ortho)
+	return " · ".join(parts)
 var _sat_tiles := Vector2i.ZERO  # latest tile_progress (done, total)
 var used_real_dem := false
 ## A/B switch (T1.3; the squash path is deleted in T3.1, contract §7 V1):
@@ -641,9 +668,11 @@ func run(lat: float, lon: float, place_name_override: String = "",
 		if _cancelled:
 			cancelled.emit()
 			return
-	# T3.7: far drapes are the same Esri source (register row).
-	if not used_satellite and not data.far_drapes.is_empty():
-		_credits[1] = IMAGERY_CREDIT
+	# T3.7: credit whichever imagery providers actually landed.
+	if used_satellite or not data.far_drapes.is_empty():
+		var ic := imagery_credit_for(data)
+		if ic != "":
+			_credits[1] = ic
 	data.attribution = PipelineData.build_attribution(data, STAGES.size(), _credits,
 		_city_credits, _landcover.canopy_source)
 
@@ -850,8 +879,7 @@ func _await_satellite(data: LocationData) -> void:
 		data.satellite_source = _sat.satellite_source
 		data.satellite_metres_per_px = float(data.satellite_source.get("metres_per_px", 0.0))
 		_inner.land(data)
-		var ortho := OrthoSource.credit(str(data.satellite_inner_source.get("src", "")))
-		_credits[1] = IMAGERY_CREDIT + (" · " + ortho if ortho != "" else "")
+		_credits[1] = imagery_credit_for(data)
 	var cover_wait := STREAM_LANDCOVER_WAIT_S if background and not warm_only else LANDCOVER_WAIT_S
 	while not _landcover_done and not _cancelled \
 			and Time.get_ticks_msec() - _fetch_started_msec < int(cover_wait * 1000.0):
