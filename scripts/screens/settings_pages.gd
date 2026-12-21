@@ -248,6 +248,13 @@ static func quality(s: SettingsScreen) -> VBoxContainer:
 		"Shows the frame rate in the corner of the 360° view (J).")
 	s._toggles["fps_counter"] = fps
 	SettingsRows.add(fps_group, fps)
+	var saver := SettingsRows.toggle("Battery saver", false,
+		func(on: bool) -> void:
+			PowerMonitor.user_battery_saver = on
+			s._on_viewer_pref("battery_saver", on),
+		"Caps the 360° view at 30 fps and lowers mobile shadows and AA to stay cool.")
+	s._toggles["battery_saver"] = saver
+	SettingsRows.add(fps_group, saver)
 	_section(page, "", fps_group)
 	return page
 

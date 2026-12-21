@@ -9,6 +9,7 @@ extends Node
 ## cache save starting and ending). Off in headless runs.
 
 const POLL_S := 1.0
+const POLL_S_MOBILE := 3.0
 const STEP_BYTES := 32 << 20
 const QUIET_S := 30.0
 const MB := 1 << 20
@@ -24,7 +25,7 @@ func _process(delta: float) -> void:
 	_wait -= delta
 	if _wait > 0.0:
 		return
-	_wait = POLL_S
+	_wait = POLL_S_MOBILE if OS.has_feature("mobile") else POLL_S
 	var now := Time.get_ticks_msec() / 1000.0
 	var bytes := footprint()
 	if absi(bytes - _last_bytes) >= STEP_BYTES or now - _last_s >= QUIET_S:

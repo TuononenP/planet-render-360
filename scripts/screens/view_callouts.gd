@@ -251,12 +251,24 @@ func _behind_sheet(cam: Camera3D, s: Dictionary) -> bool:
 	return _view._sheet.is_visible_in_tree() \
 		and _view._sheet.get_global_rect().grow(grow).has_point(global_position + cam.unproject_position(s["pos"]))
 
+var _last_cam_xf := Transform3D()
+var _poll_accum := 0.0
+
 func _process(delta: float) -> void:
 	if not enabled or not is_visible_in_tree() or _sites.is_empty() or _view == null or _view._rig == null:
 		return
 	var cam := _view._rig.camera
 	if cam == null:
 		return
+	if OS.has_feature("mobile") and cam.global_transform == _last_cam_xf:
+		_poll_accum += delta
+		if _poll_accum < 0.1:
+			return
+		delta = _poll_accum
+		_poll_accum = 0.0
+	else:
+		_last_cam_xf = cam.global_transform
+		_poll_accum = 0.0
 	var origin := cam.global_position
 	var forward := -cam.global_transform.basis.z
 	var inside: Array = []

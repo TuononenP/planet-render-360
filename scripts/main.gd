@@ -86,7 +86,7 @@ const CLOSING_TITLE := "Saving this place for next time"
 const CLOSING_MESSAGE := "Closing as soon as it's saved."
 var _quitting := false
 
-const SAFE_POLL_S := 0.25
+const SAFE_POLL_S := 2.0
 var _safe_seen: Array[float] = []
 
 ## A half turn keeps the window's size, so no resize says the notch moved
@@ -121,6 +121,7 @@ func _ready() -> void:
 	_store.load_store()
 	_settings = RenderSettings.new()
 	_settings.load_settings()
+	PowerMonitor.user_battery_saver = bool(_settings.pref("battery_saver"))
 	# Theme, units and accessibility, then the saved accent, so every
 	# screen is built in them.
 	UiPrefs.apply(_settings)
@@ -416,6 +417,21 @@ func _notification(what: int) -> void:
 		_request_exit()
 	elif what == NOTIFICATION_OS_MEMORY_WARNING and _memory_guard != null:
 		_memory_guard.warn()  # iOS: memory is low, shed before it ends the app
+	elif OS.has_feature("mobile"):
+		if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+			if _view != null:
+				_view.set_rendering_active(false)
+			OS.low_processor_usage_mode = true
+			Engine.max_fps = 5
+		elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+			var on_view := _view != null and _view.visible
+			if _view != null:
+				_view.set_rendering_active(on_view)
+			OS.low_processor_usage_mode = not on_view
+			if on_view and _view._governor != null:
+				Engine.max_fps = _view._governor.effective_fps_cap()
+			else:
+				Engine.max_fps = QualityGovernor.MOBILE_FPS_CAP
 
 ## The open confirmation veil (SettingsRows.confirm), if any, among the
 ## screens: Esc closes it instead of navigating.
@@ -556,6 +572,10 @@ func _show(screen: Control) -> void:
 		_media_viewer.close()
 	for s in [_picker, _loading, _view, _history, _gallery, _pano_viewer, _media_viewer, _settings_screen]:
 		s.visible = s == screen
+	if _view != null:
+		_view.set_rendering_active(screen == _view)
+	if OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
+		OS.low_processor_usage_mode = screen != _view
 	if screen == _picker:
 		_picker.refresh_recent()
 	_notice.set_on_screen(screen == _view)

@@ -61,6 +61,8 @@ const MOBILE_DOWN_FPS := 45.0
 const MOBILE_UP_FPS := 57.0
 const DEGRADED_FPS_CAP := 45
 const IDLE_FPS_CAP := 30
+const DEEP_IDLE_FPS_CAP := 10
+const BATTERY_SAVER_FPS_CAP := 30
 
 static func step_label(ceiling: int, current: int,
 		cur_haze: int = 2, max_haze: int = 0,
@@ -128,8 +130,14 @@ var detail_step := DETAIL_MAX
 var display_hz := 0.0
 ## The camera has been still (no look/move input) — the view drives
 ## this; while still, the fps cap drops so an idle scene stops
-## heating the device at full rate.
+## heating the device at full rate. `deep_still` drops further once
+## there is no active weather/time-lapse motion.
 var still := false
+var deep_still := false
+## OS Low Power Mode or user Battery Saver pref.
+var battery_saver := false
+## OS thermal state (0 nominal, 1 fair, 2 serious, 3 critical).
+var thermal_state := 0
 
 func _effects_active() -> bool:
 	return ceiling_step == RenderSettings.Preset.ULTRA
@@ -137,21 +145,26 @@ func _effects_active() -> bool:
 func _detail_active() -> bool:
 	return detail_enabled and ceiling_step >= RenderSettings.Preset.HIGH
 
-## True while any layer sits below its ceiling: the streamer reads
-## this to hold build-ahead work while the device is hot.
+## True while any layer sits below its ceiling or the device is warm:
+## the streamer reads this to hold build-ahead work while hot.
 func is_hot() -> bool:
 	return step < ceiling_step \
 		or (_detail_active() and detail_step < DETAIL_MAX) \
-		or (_effects_active() and effects_step < EFFECTS_MAX)
+		or (_effects_active() and effects_step < EFFECTS_MAX) \
+		or thermal_state >= 1 or battery_saver
 
 ## The fps cap to enforce right now (0 = leave the engine uncapped,
-## desktop behaviour). Mobile: 60 healthy, 45 degraded, 30 still or
-## fully floored — heat and idle cost visibility, not just fps.
+## desktop behaviour). Mobile: 60 healthy, 45 degraded/fair-thermal,
+## 30 still/battery-saver/serious-thermal/floored, 10 deep-still.
 func effective_fps_cap() -> int:
 	if not detail_enabled:
 		return 0
+	if deep_still:
+		return DEEP_IDLE_FPS_CAP
 	if still:
 		return IDLE_FPS_CAP
+	if battery_saver or thermal_state >= 2:
+		return BATTERY_SAVER_FPS_CAP
 	if step <= 0 and (not _detail_active() or detail_step <= 0):
 		return IDLE_FPS_CAP
 	if is_hot():
@@ -162,13 +175,56 @@ func set_still(value: bool) -> void:
 	if still == value:
 		return
 	still = value
+	if not value:
+		deep_still = false
+		_frames = 0
+		_elapsed = 0.0
+		_settle_left = maxf(_settle_left, 0.5)
+	_apply()
+
+func set_deep_still(value: bool) -> void:
+	var target := value and still
+	if deep_still == target:
+		return
+	deep_still = target
+	_apply()
+
+func set_battery_saver(value: bool) -> void:
+	if battery_saver == value:
+		return
+	battery_saver = value
+	_frames = 0
+	_elapsed = 0.0
+	_apply()
+
+func set_thermal_state(state: int) -> void:
+	var clamped := clampi(state, 0, 3)
+	if thermal_state == clamped:
+		return
+	thermal_state = clamped
+	_frames = 0
+	_elapsed = 0.0
 	_apply()
 
 func _down_fps() -> float:
-	return MOBILE_DOWN_FPS if detail_enabled and display_hz > 0.0 else DOWN_FPS
+	if not (detail_enabled and display_hz > 0.0):
+		return DOWN_FPS
+	var cap := effective_fps_cap()
+	if cap <= BATTERY_SAVER_FPS_CAP:
+		return 22.5
+	if cap <= DEGRADED_FPS_CAP:
+		return 41.0
+	return MOBILE_DOWN_FPS
 
 func _up_fps() -> float:
-	return MOBILE_UP_FPS if detail_enabled and display_hz > 0.0 else UP_FPS
+	if not (detail_enabled and display_hz > 0.0):
+		return UP_FPS
+	var cap := effective_fps_cap()
+	if cap <= BATTERY_SAVER_FPS_CAP:
+		return 28.5
+	if cap <= DEGRADED_FPS_CAP:
+		return 44.0
+	return MOBILE_UP_FPS
 
 func set_preset(preset_value: int) -> void:
 	ceiling_step = RenderSettings.clamp_preset(preset_value)
@@ -270,10 +326,29 @@ var _healthy := 0
 var _slow_windows := 0
 var _suggested_high := false
 var _settle_left := 0.0
+var _power_accum := 0.0
+const POWER_POLL_S := 3.0
+
+func poll_power_now() -> void:
+	if not detail_enabled:
+		return
+	_power_accum = 0.0
+	set_thermal_state(PowerMonitor.thermal_state())
+	set_battery_saver(PowerMonitor.battery_saver_active())
 
 func _process(delta: float) -> void:
 	if viewport == null:
 		return
+	if detail_enabled:
+		_power_accum += delta
+		if _power_accum >= POWER_POLL_S:
+			poll_power_now()
+		if still or deep_still:
+			# Intentional idle FPS cap (30 / 10 fps): never feed capped idle
+			# frame rates into adapt() or it would crush quality to step 0.
+			_frames = 0
+			_elapsed = 0.0
+			return
 	if pause_down.is_valid() and bool(pause_down.call()):
 		_frames = 0
 		_elapsed = 0.0
@@ -344,12 +419,22 @@ func _apply() -> void:
 		environment.ssil_enabled = effects_step >= 1
 	if _detail_active():
 		var f := RenderQuality.features_for(ceiling_step, false)
+		var saver := battery_saver or thermal_state >= 2
 		if viewport != null:
-			viewport.msaa_3d = Viewport.MSAA_DISABLED if detail_step <= 0 else int(f["msaa"])
+			viewport.msaa_3d = Viewport.MSAA_DISABLED if (detail_step <= 0 or saver) else int(f["msaa"])
 			viewport.anisotropic_filtering_level = int(f["anisotropy"])
 		if environment != null:
-			environment.glow_enabled = bool(f["glow"]) and detail_step >= 2
-		var atlas := 2048 if detail_step <= 2 else int(f["shadow_atlas"])
+			environment.glow_enabled = bool(f["glow"]) and detail_step >= 2 and not saver
+		var base_atlas := int(f["shadow_atlas"])
+		var atlas := 1024 if (saver or (detail_step <= 2 and base_atlas <= 2048)) \
+			else (2048 if detail_step <= 2 else base_atlas)
 		RenderingServer.directional_shadow_atlas_set_size(atlas, true)
+	if viewport != null and detail_enabled:
+		var lod_t := 1.0
+		if battery_saver or thermal_state >= 2 or detail_step <= 0:
+			lod_t = 3.0
+		elif thermal_state >= 1 or detail_step <= 1:
+			lod_t = 2.0
+		viewport.mesh_lod_threshold = lod_t
 	if haze != null:
 		haze.set_governor_step(haze_step)

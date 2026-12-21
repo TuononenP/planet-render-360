@@ -64,6 +64,7 @@ var _down := false
 var _touches: Dictionary = {}  # touch index -> position
 var _pinch_base := 0.0
 var _pin_layer: Control  # unshaded: the material would shade the pin as sphere
+var _spin_accum := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -115,8 +116,15 @@ func _disc_centre() -> Vector2:
 	return size / 2.0 + focus_offset
 
 func _process(delta: float) -> void:
-	if spin != 0.0 and is_visible_in_tree():
-		centre.y = wrapf(centre.y + spin * delta, -180.0, 180.0)
+	if spin != 0.0 and is_visible_in_tree() and not UiPrefs.reduce_motion:
+		if OS.has_feature("mobile"):
+			_spin_accum += delta
+			if _spin_accum < 0.04:
+				return
+			centre.y = wrapf(centre.y + spin * _spin_accum, -180.0, 180.0)
+			_spin_accum = 0.0
+		else:
+			centre.y = wrapf(centre.y + spin * delta, -180.0, 180.0)
 		queue_redraw()
 
 func _draw() -> void:

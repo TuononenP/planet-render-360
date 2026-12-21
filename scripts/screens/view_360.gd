@@ -911,11 +911,23 @@ func visit(site: Dictionary, closer: bool = false) -> void:
 	ViewWalk.glide(self, to, look.x, look.y, 1.6)
 
 func _gui_input(event: InputEvent) -> void:
+	_wake_from_idle()
 	ViewInput.gui_input(self, event)
 
 ## Any input while the view is up brings the HUD back (ViewChrome.wake).
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag \
+			or event is InputEventMouseButton or event is InputEventKey:
+		_wake_from_idle()
 	ViewInput.global_input(self, event)
+
+func _wake_from_idle() -> void:
+	if _still_accum > 0.0 or (_governor != null and (_governor.still or _governor.deep_still)):
+		_still_accum = 0.0
+		if _governor != null:
+			_governor.set_still(false)
+		if _atmos != null:
+			_atmos.pause_drift = false
 
 ## Viewer keys (arrows, +/−, [ ], 1–4, G, H, F, I, J, L, Esc for callouts).
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -954,6 +966,22 @@ func stream_roam(here: Vector2, next: Vector2) -> Vector2:
 func apply_streamed_world(data: LocationData, built: Array) -> void:
 	_streamer.apply_swap(self, data, built)
 
+## Pauses or resumes 3D viewport rendering and per-frame ticks when
+## leaving the 360 view or backgrounding the app on mobile.
+func set_rendering_active(active: bool) -> void:
+	set_process(active)
+	if _atmos != null:
+		_atmos.set_process(active)
+	if _governor != null:
+		_governor.set_process(active)
+		if active:
+			_governor.poll_power_now()
+		else:
+			_governor.set_still(false)
+	if _viewport != null:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if active \
+			else SubViewport.UPDATE_DISABLED
+
 ## Gyro look on mobile: pauses while a finger is on the scene.
 func _process(delta: float) -> void:
 	if _governor != null:
@@ -965,7 +993,8 @@ func _process(delta: float) -> void:
 	_tick_near_ground()
 	_reach.tick(self, delta)
 	_lod_spread.tick()
-	if _mover != null and _rig != null and is_visible_in_tree():
+	var deep_idle := _governor != null and _governor.deep_still
+	if _mover != null and _rig != null and is_visible_in_tree() and not deep_idle:
 		_mover.tick(delta, Vector2(_rig.position.x, _rig.position.z))
 	ViewConditions.tick_night_fx(self)
 	if _lapse.playing and is_visible_in_tree():
@@ -981,9 +1010,9 @@ func _process(delta: float) -> void:
 			_rig.set_look(_rig.yaw + turn.x, _rig.pitch + turn.y)
 			_on_look_changed()
 
-## Stillness for the governor's idle cap: 5 s without eye/look movement
-## or a touch on the scene drops the fps cap (animated water/vehicles
-## continue at the lower rate); any movement restores it at once.
+## Stillness for the governor's idle caps: 2.5 s still drops to 30 fps;
+## 6.0 s still without precipitation, lightning or time-lapse drops to
+## 10 fps (deep still). Any movement or touch wakes back at once.
 func _tick_stillness(delta: float) -> void:
 	if _rig == null or not is_visible_in_tree():
 		_still_accum = 0.0
@@ -991,14 +1020,19 @@ func _tick_stillness(delta: float) -> void:
 		return
 	var eye_now := _rig.position
 	var look_now := Vector2(_rig.yaw, _rig.pitch)
-	if _last_eye != eye_now or _last_look != look_now or not _touches.is_empty():
+	if _last_eye != eye_now or _last_look != look_now or not _touches.is_empty() \
+			or (_recorder != null and _recorder.is_recording()):
 		_still_accum = 0.0
 	else:
 		_still_accum += delta
 	_last_eye = eye_now
 	_last_look = look_now
 	var is_still := _still_accum >= 2.5
+	var active_fx := _lapse.playing or (_precip != null and _precip.emitting) \
+		or (_atmos != null and _atmos.lightning != null and _atmos.lightning.active)
+	var is_deep := _still_accum >= 6.0 and not active_fx
 	_governor.set_still(is_still)
+	_governor.set_deep_still(is_deep)
 	if _atmos != null:
 		_atmos.pause_drift = is_still
 
