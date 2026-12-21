@@ -30,7 +30,7 @@ on:
       version:
         description: Version (CFBundleShortVersionString)
         type: string
-        default: "1.0.4"
+        default: "1.0.5"
       testflight:
         description: Upload the iOS build to TestFlight (off = .ipa artifact only)
         type: boolean
