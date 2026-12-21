@@ -73,6 +73,8 @@ add_library(planet_render SHARED
 	src/grid_filters.h
 	src/road_grader.cpp
 	src/road_grader.h
+	src/road_markings_kernels.cpp
+	src/road_markings_kernels.h
 	src/shore_classifier.cpp
 	src/shore_classifier.h
 	src/vegetation_mask_native.cpp

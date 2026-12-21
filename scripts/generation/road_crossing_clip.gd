@@ -72,7 +72,9 @@ static func _seg_dist_sq(p: Vector2, a: Vector2, b: Vector2) -> float:
 	return p.distance_squared_to(a + ab * t)
 
 ## Share of `pts` sampled every ON_ROAD_STEP_M that lies over a road of `grid`.
-static func on_road_share(pts: PackedVector2Array, grid: Dictionary, m: float) -> float:
+static func on_road_share(pts: PackedVector2Array, grid: Dictionary, m: float, native: Object = null) -> float:
+	if native != null:
+		return float(native.call("on_road_share", pts, RoadMarkings.ON_ROAD_PAD_M * m, RoadMarkings.ON_ROAD_STEP_M * m))
 	var total := 0
 	var hits := 0
 	var cell := RoadMarkings.CELL_M * m
@@ -190,10 +192,16 @@ static func straight_pieces(run: PackedVector2Array, tolerance: float) -> Array:
 ## its edges are over the road too: one straight band laid wide across a
 ## kerb that runs at a slant hangs its corner over the pavement.
 static func pieces(pts: PackedVector2Array, grid: Dictionary, aprons: Dictionary, m: float,
-		width_m: float = 0.0) -> Array:
-	var runs := on_road_runs(pts, grid, aprons, m, true, true)
-	if runs.is_empty():
-		runs = on_road_runs(pts, grid, aprons, m)
+		width_m: float = 0.0, native: Object = null) -> Array:
+	var runs: Array
+	if native != null:
+		runs = native.call("on_road_runs", pts, STEP_M * m, MIN_RUN_M * m, EDGE_STEPS, true, true, true)
+		if runs.is_empty():
+			runs = native.call("on_road_runs", pts, STEP_M * m, MIN_RUN_M * m, EDGE_STEPS, true, false, true)
+	else:
+		runs = on_road_runs(pts, grid, aprons, m, true, true)
+		if runs.is_empty():
+			runs = on_road_runs(pts, grid, aprons, m)
 	var out: Array = []
 	for run: PackedVector2Array in runs:
 		var straight := straight_pieces(run, RoadMarkings.BEND_TOL_M * m)
@@ -213,8 +221,12 @@ static func pieces(pts: PackedVector2Array, grid: Dictionary, aprons: Dictionary
 		var side := (piece[1] - piece[0]).normalized().orthogonal() * width_m * 0.5 * m
 		# Only the ends move: a gap in the road grid inside the crossing
 		# (between carriageways) must not cut the band in two.
-		var wide_runs := _runs(piece, m, func(p: Vector2) -> bool:
-			return _on_road(p + side, grid, aprons, m) and _on_road(p - side, grid, aprons, m))
+		var wide_runs: Array
+		if native != null:
+			wide_runs = native.call("wide_trim", piece[0], piece[1], width_m * 0.5 * m, STEP_M * m, MIN_RUN_M * m, EDGE_STEPS)
+		else:
+			wide_runs = _runs(piece, m, func(p: Vector2) -> bool:
+				return _on_road(p + side, grid, aprons, m) and _on_road(p - side, grid, aprons, m))
 		if not wide_runs.is_empty():
 			var last: PackedVector2Array = wide_runs[wide_runs.size() - 1]
 			trimmed.append(PackedVector2Array([(wide_runs[0] as PackedVector2Array)[0], last[last.size() - 1]]))

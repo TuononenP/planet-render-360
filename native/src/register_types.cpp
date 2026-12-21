@@ -22,6 +22,7 @@
 #include "photo_sampler.h"
 #include "grid_filters.h"
 #include "road_grader.h"
+#include "road_markings_kernels.h"
 #include "shore_classifier.h"
 #include "shore_evidence_kernels.h"
 #include "snapshot_kernels.h"
@@ -72,6 +73,7 @@ static void initialize(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PhotoSampler);
 	GDREGISTER_CLASS(GridFilters);
 	GDREGISTER_CLASS(RoadGrader);
+	GDREGISTER_CLASS(RoadMarkingsKernels);
 	GDREGISTER_CLASS(ShoreClassifier);
 	GDREGISTER_CLASS(MemoryStats);
 	GDREGISTER_CLASS(PowerStats);

@@ -142,8 +142,14 @@ static func plan(data: LocationData, ground: GroundTruth) -> Plan:
 			if j + 1 < pts.size():
 				_grid_add(car_grid, pts[j], pts[j + 1], [i, j], m)
 	var marked_grid := _mapped_grid(data, m)
-	var road_grid := _road_grid(data, m)
-	var chains := _chains(data, _pavement_links(out, data, road_grid, m))
+	var native: Object = null
+	if ClassDB.class_exists("RoadMarkingsKernels"):
+		native = ClassDB.instantiate("RoadMarkingsKernels")
+		native.call("setup_roads", CELL_M * m, ON_ROAD_REACH_M * m)
+	var road_grid := _road_grid(data, m, native)
+	var chains := _chains(data, _pavement_links(out, data, road_grid, m, native))
+	if native != null and not chains.is_empty():
+		native.call("setup_chains", chains, RING_REACH_M * m)
 	var clusters := _clusters(nodes, at, data, m)
 	var centres := {}
 	var buildings := _building_grid(data, m)
@@ -155,9 +161,12 @@ static func plan(data: LocationData, ground: GroundTruth) -> Plan:
 		var arr: PackedVector2Array = centres[cell]
 		arr.append(centre)
 		centres[cell] = arr
-		_lay_out_cluster(out, c, chains, buildings, ground, marked_grid, m)
+		_lay_out_cluster(out, c, chains, buildings, ground, marked_grid, m, native)
+	if native != null:
+		for ring: PackedVector2Array in out.aprons:
+			native.call("add_apron", ring)
 	var stubs := _stubs(chains, m)
-	_assign_crossings(out, data, chains, stubs, road_grid, m)
+	_assign_crossings(out, data, chains, stubs, road_grid, m, native)
 	RoadCrossingClip.dedupe(out.by_road, m)
 	_stop_lines(out, data, chains, stubs, car_grid, centres, m)
 	# A bar inside the junction box stops nobody.
@@ -236,7 +245,7 @@ static func _drivable(line: Variant) -> bool:
 ## Plain surface for footway=crossing ways that say nothing else and lie
 ## on no road: mappers also use the tag for links across a plaza.
 ## Returns their data.roads indices as a set.
-static func _pavement_links(out: Plan, data: LocationData, grid: Dictionary, m: float) -> Dictionary:
+static func _pavement_links(out: Plan, data: LocationData, grid: Dictionary, m: float, native: Object = null) -> Dictionary:
 	var links := {}
 	for i in data.roads.size():
 		var line: Variant = data.roads[i]
@@ -247,13 +256,13 @@ static func _pavement_links(out: Plan, data: LocationData, grid: Dictionary, m: 
 				or str(road.get("crossing_style", "")) != "auto":
 			continue
 		var pts := RoadSurface._points(line)
-		if pts.size() >= 2 and RoadCrossingClip.on_road_share(pts, grid, m) < MIN_ON_ROAD:
+		if pts.size() >= 2 and RoadCrossingClip.on_road_share(pts, grid, m, native) < MIN_ON_ROAD:
 			links[i] = true
 			_paint_plain(out, i, road)
 	return links
 
 ## Drivable road segments bucketed: [a, b, half width, service road?].
-static func _road_grid(data: LocationData, m: float) -> Dictionary:
+static func _road_grid(data: LocationData, m: float, native: Object = null) -> Dictionary:
 	var grid := {}
 	for line: Variant in data.roads:
 		if _drivable(line):
@@ -262,6 +271,8 @@ static func _road_grid(data: LocationData, m: float) -> Dictionary:
 			var service := not RoadSurface.is_carriageway(line)
 			for j in pts.size() - 1:
 				_grid_add(grid, pts[j], pts[j + 1], [pts[j], pts[j + 1], half, service], m)
+				if native != null:
+					native.call("add_segment", pts[j], pts[j + 1], half, service)
 	return grid
 
 ## Aprons bucketed by the cells of their bounds.
@@ -486,7 +497,7 @@ static func _along(pts: PackedVector2Array, j: int, way_dir: int, dist: float) -
 
 ## The apron, scramble test and inferred crossings of one junction.
 static func _lay_out_cluster(out: Plan, c: Dictionary, chains: Array, buildings: Dictionary,
-		ground: GroundTruth, mapped: Dictionary, m: float) -> void:
+		ground: GroundTruth, mapped: Dictionary, m: float, native: Object = null) -> void:
 	var arms: Array = c["arms"]
 	if arms.size() < 3:
 		return
@@ -502,7 +513,7 @@ static func _lay_out_cluster(out: Plan, c: Dictionary, chains: Array, buildings:
 		var side := Vector2(t.y, -t.x) * float(a["width"]) * 0.5
 		edge.append(p + side)
 		edge.append(p - side)
-	var ring := _ring(chains, centre, m)
+	var ring: Dictionary = _ring_native(chains, centre, m, native) if native != null and not chains.is_empty() else _ring(chains, centre, m)
 	var with_ring := edge.duplicate()
 	for chain: Dictionary in ring["ring"] + ring["diagonals"]:
 		for seg: Array in chain["segs"]:
@@ -541,6 +552,17 @@ static func _lay_out_cluster(out: Plan, c: Dictionary, chains: Array, buildings:
 		for chain: Dictionary in ring["ring"] + ring["diagonals"]:
 			chain["scramble_cluster"] = true
 	_infer_crossings(out, arms, centre, setback, ground, mapped, m)
+
+static func _ring_native(chains: Array, centre: Vector2, m: float, native: Object) -> Dictionary:
+	var res: Dictionary = native.call("query_ring", centre, RING_REACH_M * m, DIAGONAL_M * m,
+		DIAGONAL_END_M * m, RING_MIN_MID_M * m, RING_MIN, RING_MAX_GAP_RAD)
+	var ring: Array = []
+	for idx: int in (res["ring"] as PackedInt32Array):
+		ring.append(chains[idx])
+	var diagonals: Array = []
+	for idx: int in (res["diagonals"] as PackedInt32Array):
+		diagonals.append(chains[idx])
+	return {"ring": ring, "diagonals": diagonals}
 
 ## Crossing chains around `centre`: {"ring": [...], "diagonals": [...]};
 ## the ring is empty unless it really encloses the junction.
@@ -718,21 +740,25 @@ static func _building_grid(data: LocationData, m: float) -> Dictionary:
 
 ## Fades lane and kerb paint across the whole apron, not only near its node.
 static func _paint_points(buckets: Dictionary, hull: PackedVector2Array, m: float) -> void:
-	var lo := hull[0]
-	var hi := hull[0]
-	for p in hull:
-		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
-		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
 	var step := PAINT_GRID_M * m
-	var pts := hull.duplicate()
-	var x := lo.x
-	while x <= hi.x:
-		var z := lo.y
-		while z <= hi.y:
-			if Geometry2D.is_point_in_polygon(Vector2(x, z), hull):
-				pts.append(Vector2(x, z))
-			z += step
-		x += step
+	var pts: PackedVector2Array
+	if ClassDB.class_exists("RoadMarkingsKernels"):
+		pts = ClassDB.class_call_static("RoadMarkingsKernels", "paint_points", hull, step)
+	else:
+		var lo := hull[0]
+		var hi := hull[0]
+		for p in hull:
+			lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+		pts = hull.duplicate()
+		var x := lo.x
+		while x <= hi.x:
+			var z := lo.y
+			while z <= hi.y:
+				if Geometry2D.is_point_in_polygon(Vector2(x, z), hull):
+					pts.append(Vector2(x, z))
+				z += step
+			x += step
 	var tmp := {}
 	for p in pts:
 		var cell := Vector2i(floori(p.x / RoadSurface.JUNCTION_M), floori(p.y / RoadSurface.JUNCTION_M))
@@ -791,7 +817,7 @@ static func _mapped_near(grid: Dictionary, p: Vector2, r: float, m: float) -> bo
 
 ## Finish and width of each mapped crossing way.
 static func _assign_crossings(out: Plan, data: LocationData, chains: Array, stubs: Dictionary,
-		road_grid: Dictionary, m: float) -> void:
+		road_grid: Dictionary, m: float, native: Object = null) -> void:
 	var aprons := _apron_grid(out.aprons, m)
 	for c in chains.size():
 		var chain: Dictionary = chains[c]
@@ -819,7 +845,7 @@ static func _assign_crossings(out: Plan, data: LocationData, chains: Array, stub
 			var road: Dictionary = data.roads[i]
 			out.by_road[i] = {"finish": RoadSurface.crossing_finish(str(road.get("crossing_style", "auto")),
 				bool(road.get("crossing_signal", false)), data), "width_m": w,
-				"runs": RoadCrossingClip.pieces(RoadSurface._points(road), road_grid, aprons, m, w)}
+				"runs": RoadCrossingClip.pieces(RoadSurface._points(road), road_grid, aprons, m, w, native)}
 
 ## Stop lines for signalled crossings and lone signal nodes.
 static func _stop_lines(out: Plan, data: LocationData, chains: Array, stubs: Dictionary, car_grid: Dictionary,
