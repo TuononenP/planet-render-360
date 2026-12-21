@@ -38,6 +38,8 @@ add_library(planet_render SHARED
 	src/merge_kernels.h
 	src/memory_stats.cpp
 	src/memory_stats.h
+	src/power_stats.cpp
+	src/power_stats.h
 	src/mvt_kernels.cpp
 	src/mvt_kernels.h
 	src/snapshot_kernels.cpp
@@ -85,8 +87,8 @@ target_link_libraries(planet_render PRIVATE godot-cpp)
 # (VideoEncoder, VideoDecoder).
 if(APPLE)
 	enable_language(OBJCXX)
-	target_sources(planet_render PRIVATE src/video_encoder_apple.mm src/video_decoder_apple.mm)
-	set_source_files_properties(src/video_encoder_apple.mm src/video_decoder_apple.mm
+	target_sources(planet_render PRIVATE src/video_encoder_apple.mm src/video_decoder_apple.mm src/power_stats_apple.mm)
+	set_source_files_properties(src/video_encoder_apple.mm src/video_decoder_apple.mm src/power_stats_apple.mm
 		PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	target_link_libraries(planet_render PRIVATE "-framework AVFoundation" "-framework CoreMedia"
 		"-framework CoreVideo" "-framework Foundation")
