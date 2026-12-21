@@ -32,8 +32,10 @@ const TREES_M: Array[float] = [600.0, 800.0, 1100.0, 1700.0]
 const FAR_CITY_M: Array[float] = [4500.0, 7500.0, 12001.0, 12001.0]
 ## Build-time merge cell for building masses (frustum culling still
 ## works per cell; draw calls scale with cells × materials, not
-## buildings).
+## buildings). Mobile uses 200 m cells so occlusion culling and TBDR
+## front-to-back sorting reject occluded street blocks more tightly.
 const MERGE_CELL_M := 400.0
+const MERGE_CELL_M_MOBILE := 200.0
 ## Fade band (dithered, VISIBILITY_RANGE_FADE_SELF) as a fraction of each
 ## ring radius.
 const FADE_FRAC := 0.12
@@ -81,6 +83,7 @@ static func merge_buildings(root: Node3D) -> int:
 	var native := ClassDB.class_exists("MergeKernels")
 	var groups := {}
 	var merged: Array[MeshInstance3D] = []
+	var cell_m := MERGE_CELL_M if RenderQuality.is_forward_plus() else MERGE_CELL_M_MOBILE
 	for c in root.get_children():
 		if not (c is MeshInstance3D) or str(c.get_meta("lod_layer", "")) != "Buildings":
 			continue
@@ -90,7 +93,7 @@ static func merge_buildings(root: Node3D) -> int:
 				MeshArrays.upload(mi.mesh as ArrayMesh)
 			continue
 		var centre := mi.transform * MeshArrays.aabb_of(mi.mesh).get_center()
-		var cell := Vector2i(floori(centre.x / MERGE_CELL_M), floori(centre.z / MERGE_CELL_M))
+		var cell := Vector2i(floori(centre.x / cell_m), floori(centre.z / cell_m))
 		var detail := bool(mi.get_meta("lod_detail", false))
 		for s in MeshArrays.surface_count(mi.mesh):
 			var mat := mi.material_override if mi.material_override != null else MeshArrays.surface_material(mi.mesh, s)
@@ -179,14 +182,31 @@ static func _apply(node: Node, preset: int, layer: String) -> void:
 ## Shadow casters per ring (a §3.4 shadow column, never layout/hue):
 ## flush roads and water never cast (they were ~40% of Paris shadow-
 ## pass triangles); far terrain casts valley-wall shadows on High+.
+## On mobile, rooftop detail, small street props, parked cars and far
+## vegetation/building cells skip the shadow pass to cut shadow triangles.
 static func _shadow(gi: GeometryInstance3D, preset: int, layer: String) -> void:
 	# Roads set their own: flush ribbons off, bridge decks on (RoadBuilder).
+	var fp := RenderQuality.is_forward_plus()
 	if layer == "Water" or layer == "FarCity" or bool(gi.get_meta("lod_impostor", false)):
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	elif layer == "FarTerrain":
 		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
-			if preset >= RenderSettings.Preset.HIGH and RenderQuality.is_forward_plus() \
+			if preset >= RenderSettings.Preset.HIGH and fp \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif not fp:
+		if layer == "GroundCover" or layer == "StreetProps" or layer == "ParkedCars":
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif layer == "Buildings" and bool(gi.get_meta("lod_detail", false)):
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif layer == "Buildings":
+			var c := gi.transform * gi.get_aabb().get_center()
+			var max_d := RenderSettings.shadow_distance_for(preset, false) + MERGE_CELL_M
+			if Vector2(c.x, c.z).length() > max_d:
+				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif layer == "Vegetation":
+			var c := gi.transform * gi.get_aabb().get_center()
+			if Vector2(c.x, c.z).length() > 140.0:
+				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func _range(gi: GeometryInstance3D, preset: int, layer: String) -> void:
 	# A builder that switches its own near and far meshes (ParkedCars)

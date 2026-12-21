@@ -23,6 +23,8 @@ const SECTORS := 8
 ## [Fast, Balanced, High, Ultra] ring radii (m) and mesh-tree budgets.
 const FULL_R := [60.0, 120.0, 140.0, 220.0]
 const MID_R := [150.0, 300.0, 300.0, 600.0]
+const FULL_R_MOBILE := [45.0, 75.0, 90.0, 130.0]
+const MID_R_MOBILE := [110.0, 180.0, 200.0, 320.0]
 const MESH_BUDGET := [800, 2500, 2500, 6000]
 const FOREST_SPACING_M := 6.0
 ## Impostor cap = mesh budget x this (4 tris each, one draw per
@@ -136,7 +138,8 @@ static func _context(data: LocationData, ground: GroundTruth) -> Dictionary:
 		"snow": 0.0 if data.season == LocationData.Season.SUMMER else 0.85,
 		"sway": 0.0035 if p == 3 else 0.0,
 		"eye": View360.spawn_xz(data),
-		"full_r": float(FULL_R[p]), "mid_r": float(MID_R[p]),
+		"full_r": float(FULL_R[p] if RenderQuality.is_forward_plus() else FULL_R_MOBILE[p]),
+		"mid_r": float(MID_R[p] if RenderQuality.is_forward_plus() else MID_R_MOBILE[p]),
 		"budget": int(MESH_BUDGET[p]), "noise": noise,
 		"canopy_present": p > RenderSettings.Preset.FAST \
 			and (CanopyVegetation.usable(data.canopy_image, 255) \
