@@ -197,6 +197,15 @@ def fetch_or_create_profile(out_path):
     print(out_path)
 
 
+TERMINAL_VERSION_STATES = {
+    "READY_FOR_SALE",
+    "READY_FOR_DISTRIBUTION",
+    "REMOVED_FROM_SALE",
+    "DEVELOPER_REMOVED_FROM_SALE",
+    "REPLACED_WITH_NEW_VERSION",
+}
+
+
 def ensure_version(version):
     tok = token()
     q = urllib.parse.urlencode({"filter[bundleId]": BUNDLE_ID, "limit": 10})
@@ -206,14 +215,25 @@ def ensure_version(version):
             f"No App Store Connect app record for {BUNDLE_ID}; create "
             "the app record first.")
     app_id = apps[0]["id"]
-    q = urllib.parse.urlencode(
-        {"filter[platform]": "MAC_OS",
-         "filter[versionString]": version, "limit": 10})
+    q = urllib.parse.urlencode({"filter[platform]": "MAC_OS", "limit": 200})
     versions = request(
         "GET", f"/apps/{app_id}/appStoreVersions?{q}", tok).get("data", [])
-    if versions:
-        print(versions[0]["id"])
-        return
+    for existing in versions:
+        if existing.get("attributes", {}).get("versionString") == version:
+            print(existing["id"])
+            return
+    # App Store Connect allows only one editable/in-progress version per
+    # platform and rejects POST /appStoreVersions with 409 while another
+    # exists. Reuse it so the build upload can still proceed.
+    for existing in versions:
+        attrs = existing.get("attributes", {})
+        state = attrs.get("appVersionState") or attrs.get("appStoreState") or ""
+        if state and state not in TERMINAL_VERSION_STATES:
+            log(f"Reusing existing macOS version {attrs.get('versionString')} "
+                f"({existing['id']}, state={state}) instead of creating "
+                f"{version}")
+            print(existing["id"])
+            return
     created = request("POST", "/appStoreVersions", tok, {"data": {
         "type": "appStoreVersions",
         "attributes": {"platform": "MAC_OS", "versionString": version},

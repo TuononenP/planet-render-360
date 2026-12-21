@@ -124,23 +124,55 @@ def main():
     # Creating a missing App Store version omits read-only appStoreState.
     version_calls = []
 
-    def version_request(method, path, tok, body=None):
-        version_calls.append((method, path, body))
-        if path.startswith('/apps?'):
-            return {'data': [{'id': 'app-1'}]}
-        if '/appStoreVersions?' in path:
-            return {'data': []}
-        return {'data': {'id': 'ver-1'}}
+    def version_request(existing):
+        def request(method, path, tok, body=None):
+            version_calls.append((method, path, body))
+            if path.startswith('/apps?'):
+                return {'data': [{'id': 'app-1'}]}
+            if '/appStoreVersions?' in path:
+                return {'data': existing}
+            return {'data': {'id': 'ver-1'}}
+        return request
 
-    mas_profile.request = version_request
+    mas_profile.request = version_request([])
     mas_profile.ensure_version('1.0.4')
     post_method, post_path, post_body = version_calls[-1]
     assert (post_method, post_path) == ('POST', '/appStoreVersions'), (post_method, post_path)
     attrs = post_body['data']['attributes']
     assert 'appStoreState' not in attrs, attrs
     assert attrs['platform'] == 'MAC_OS' and attrs['versionString'] == '1.0.4', attrs
+    get_query = urllib.parse.parse_qs(
+        urllib.parse.urlparse(version_calls[1][1]).query)
+    assert get_query['filter[platform]'] == ['MAC_OS'], get_query
+    assert 'filter[versionString]' not in get_query, get_query
 
-    print('MAS PROFILE OK: certificate types, DER decode, profile include/filter, version create')
+    # An exact matching version is reused without posting.
+    version_calls.clear()
+    mas_profile.request = version_request([
+        {'id': 'ver-match', 'attributes': {'versionString': '1.0.4', 'appStoreState': 'PREPARE_FOR_SUBMISSION'}},
+    ])
+    mas_profile.ensure_version('1.0.4')
+    assert all(m == 'GET' for m, _p, _b in version_calls), version_calls
+
+    # Another active macOS version prevents POST /appStoreVersions (ASC 409);
+    # reuse it instead of failing the upload.
+    version_calls.clear()
+    mas_profile.request = version_request([
+        {'id': 'ver-released', 'attributes': {'versionString': '1.0.2', 'appVersionState': 'READY_FOR_DISTRIBUTION'}},
+        {'id': 'ver-active', 'attributes': {'versionString': '1.0.3', 'appVersionState': 'PREPARE_FOR_SUBMISSION'}},
+    ])
+    mas_profile.ensure_version('1.0.4')
+    assert all(m == 'GET' for m, _p, _b in version_calls), version_calls
+
+    # When only terminal versions exist, create the requested version.
+    version_calls.clear()
+    mas_profile.request = version_request([
+        {'id': 'ver-released', 'attributes': {'versionString': '1.0.3', 'appStoreState': 'READY_FOR_SALE'}},
+    ])
+    mas_profile.ensure_version('1.0.4')
+    assert version_calls[-1][:2] == ('POST', '/appStoreVersions'), version_calls
+
+    print('MAS PROFILE OK: certificate types, DER decode, profile include/filter, version create/reuse')
 
 
 if __name__ == '__main__':
