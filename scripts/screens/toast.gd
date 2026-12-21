@@ -26,7 +26,7 @@ var _timer: Timer
 func _init() -> void:
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(0, 56)
+	custom_minimum_size = Vector2(MAX_W, 56)
 	var st := UiTheme.style(UiTheme.CARD, UiTheme.RADIUS_M, UiTheme.GLASS_EDGE, true)
 	st.content_margin_left = 16
 	st.content_margin_right = 8
@@ -102,6 +102,7 @@ func show_message(title: String, message: String = "", tone: String = "neutral",
 	_close.add_theme_stylebox_override("hover", round_lit)
 	_close.add_theme_stylebox_override("pressed", round_lit)
 	_close.add_theme_stylebox_override("focus", UiTheme._focus_ring(UiTheme.RADIUS_PILL))
+	_apply_text_width(custom_minimum_size.x if custom_minimum_size.x > 0.0 else MAX_W)
 	visible = true
 	if _tween != null:
 		_tween.kill()
@@ -140,17 +141,22 @@ func place(host_size: Vector2, pad: float, bottom_y: float, phone: bool,
 		right: float = -1.0, max_w: float = MAX_W) -> void:
 	var w := minf(minf(MAX_W, max_w), host_size.x - pad * 2.0)
 	custom_minimum_size.x = w
-	# Wrapped text needs its width before it can report its height.
-	var text_w := w - 16.0 - 8.0 - 20.0 - 12.0 - (_action.get_combined_minimum_size().x + 12.0 if _action.visible else 0.0) \
-		- (_close.get_combined_minimum_size().x + 12.0 if _close.visible else 0.0)
-	for l: Label in [_title, _message]:
-		l.custom_minimum_size.x = text_w
-		l.size = Vector2(text_w, l.size.y)
+	_apply_text_width(w)
 	_settle(host_size, pad, bottom_y, phone, w, right)
 	# Labels report their wrapped height after a layout pass: settle again.
 	if is_inside_tree():
 		await get_tree().process_frame
 		_settle(host_size, pad, bottom_y, phone, w, right)
+
+func _apply_text_width(w: float) -> void:
+	# Wrapped text needs its width before it can report its height;
+	# without it, labels wrap one character per line and report ~1000 px tall.
+	var text_w := maxf(0.0, w - 16.0 - 8.0 - 20.0 - 12.0
+		- (_action.get_combined_minimum_size().x + 12.0 if _action.visible else 0.0)
+		- (_close.get_combined_minimum_size().x + 12.0 if _close.visible else 0.0))
+	for l: Label in [_title, _message]:
+		l.custom_minimum_size.x = text_w
+		l.size = Vector2(text_w, l.size.y)
 
 func _settle(host_size: Vector2, pad: float, bottom_y: float, phone: bool, w: float,
 		right: float = -1.0) -> void:
