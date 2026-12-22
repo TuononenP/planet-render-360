@@ -675,7 +675,7 @@ static func layout(v: View360) -> void:
 	# shares the top row with the quality badge only.
 	var chip_home: Control = v._tape_row if phone else v._top_right
 	if v._weather_chip.get_parent() != chip_home:
-		v._weather_chip.reparent(chip_home)
+		v._weather_chip.reparent(chip_home, false)
 		if not phone:
 			chip_home.move_child(v._weather_chip, 0)
 	v._tape_row.visible = phone
