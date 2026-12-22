@@ -45,9 +45,25 @@ fi
 # re-sign below.
 ENTITLEMENTS="$(mktemp)"
 cp tools/macos_appstore.entitlements "$ENTITLEMENTS"
+# Copy the application and team identifiers from the provisioning profile
+# into the signed entitlements; App Store Connect rejects TestFlight
+# builds (ITMS-90886) when the profile has an application identifier that
+# is missing from the app bundle's signature.
+PROFILE_PLIST="$(mktemp)"
+security cms -D -i "$MAS_PROFILE" -o "$PROFILE_PLIST"
+MAS_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$PROFILE_PLIST" 2>/dev/null || true)"
+MAS_TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.team-identifier' "$PROFILE_PLIST" 2>/dev/null || true)"
+rm -f "$PROFILE_PLIST"
+[ -n "$MAS_APP_ID" ] || { echo "::error::Provisioning profile $MAS_PROFILE is missing Entitlements:com.apple.application-identifier"; rm -f "$ENTITLEMENTS"; exit 1; }
+/usr/libexec/PlistBuddy -c "Set :com.apple.application-identifier $MAS_APP_ID" "$ENTITLEMENTS" 2>/dev/null \
+	|| /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $MAS_APP_ID" "$ENTITLEMENTS"
+if [ -n "$MAS_TEAM_ID" ]; then
+	/usr/libexec/PlistBuddy -c "Set :com.apple.developer.team-identifier $MAS_TEAM_ID" "$ENTITLEMENTS" 2>/dev/null \
+		|| /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $MAS_TEAM_ID" "$ENTITLEMENTS"
+fi
 export ENTITLEMENTS
 GODOT_ENTITLEMENTS="$(mktemp)"
-cp tools/macos_appstore.entitlements "$GODOT_ENTITLEMENTS"
+cp "$ENTITLEMENTS" "$GODOT_ENTITLEMENTS"
 export GODOT_ENTITLEMENTS
 
 PRESET_BACKUP="$(mktemp)"
